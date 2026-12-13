@@ -32,6 +32,8 @@ public class GenericRegistryClient implements RegistryClient {
 
     private static final Logger log = LoggerFactory.getLogger(GenericRegistryClient.class);
 
+    private static final int MAX_TAG_PAGES = 200;
+
     private record CacheEntry(NewestImage value, Instant expiresAt) {
     }
 
@@ -80,9 +82,9 @@ public class GenericRegistryClient implements RegistryClient {
         HttpResponse<String> root = send(base + "/v2/", headers);
         if (root.statusCode() == 401) {
             String challenge = root.headers().firstValue("WWW-Authenticate").orElse("");
-            Matcher realmMatcher = Pattern.compile("realm=\"([^\"]*)\"").matcher(challenge);
+            Matcher realmMatcher = Pattern.compile("realm=\\\"([^\\\"]*)\\\"").matcher(challenge);
             String realm = realmMatcher.find() ? realmMatcher.group(1) : null;
-            Matcher serviceMatcher = Pattern.compile("service=\"([^\"]*)\"").matcher(challenge);
+            Matcher serviceMatcher = Pattern.compile("service=\\\"([^\\\"]*)\\\"").matcher(challenge);
             String service = serviceMatcher.find() ? serviceMatcher.group(1) : "";
             if (realm == null) {
                 return NewestImage.unknown("registry requires authentication");
@@ -109,31 +111,47 @@ public class GenericRegistryClient implements RegistryClient {
             return NewestImage.unknown("registry returned HTTP " + root.statusCode());
         }
 
-        HttpResponse<String> tagsResponse = send(
-                base + "/v2/" + reference.repository() + "/tags/list?n=1000", headers);
-        if (tagsResponse.statusCode() == 401 || tagsResponse.statusCode() == 403) {
-            return NewestImage.unknown("registry requires authentication");
-        }
-        if (tagsResponse.statusCode() == 404) {
-            return NewestImage.unknown("repository not found");
-        }
-        if (tagsResponse.statusCode() != 200) {
-            return NewestImage.unknown("registry returned HTTP " + tagsResponse.statusCode());
+        List<String> tagNames = new ArrayList<>();
+        String tagsUrl = base + "/v2/" + reference.repository() + "/tags/list?n=1000";
+        int page = 0;
+        while (tagsUrl != null) {
+            if (++page > MAX_TAG_PAGES) {
+                log.warn("Tag pagination limit reached for {} after {} pages", reference.repository(), MAX_TAG_PAGES);
+                break;
+            }
+
+            HttpResponse<String> tagsResponse = send(tagsUrl, headers);
+            if (tagsResponse.statusCode() == 401 || tagsResponse.statusCode() == 403) {
+                return NewestImage.unknown("registry requires authentication");
+            }
+            if (tagsResponse.statusCode() == 404) {
+                return NewestImage.unknown("repository not found");
+            }
+            if (tagsResponse.statusCode() != 200) {
+                return NewestImage.unknown("registry returned HTTP " + tagsResponse.statusCode());
+            }
+
+            JsonNode tagsNode = objectMapper.readTree(tagsResponse.body()).path("tags");
+            if (!tagsNode.isArray()) {
+                return NewestImage.unknown("registry did not return a tag list");
+            }
+            tagsNode.forEach(node -> {
+                if (node.isTextual()) {
+                    tagNames.add(node.asText());
+                }
+            });
+
+            String link = tagsResponse.headers().firstValue("Link").orElse("");
+            tagsUrl = nextPageUrl(link, base);
+            if (page % 10 == 0) {
+                log.debug("Collected {} tags for {} after {} pages", tagNames.size(), reference.repository(), page);
+            }
         }
 
-        JsonNode tagsNode = objectMapper.readTree(tagsResponse.body()).path("tags");
-        if (!tagsNode.isArray()) {
-            return NewestImage.unknown("registry did not return a tag list");
-        }
-        List<String> tagNames = new ArrayList<>();
-        tagsNode.forEach(node -> {
-            if (node.isTextual()) {
-                tagNames.add(node.asText());
-            }
-        });
         if (tagNames.isEmpty()) {
             return NewestImage.unknown("no tags");
         }
+        log.info("Loaded {} tags from {} pages for {}", tagNames.size(), page, reference.repository());
 
         String newestTag = selectNewestTag(tagNames);
         String accept = String.join(", ",
@@ -160,23 +178,27 @@ public class GenericRegistryClient implements RegistryClient {
         List<String> versioned = tags.stream()
                 .filter(tag -> Semver.parse(tag).isPresent())
                 .toList();
-        if (!versioned.isEmpty()) {
-            Semver newest = versioned.stream()
+        List<String> stable = versioned.stream()
+                .filter(tag -> !isPreRelease(tag))
+                .toList();
+        List<String> candidates = stable.isEmpty() ? versioned : stable;
+        if (!candidates.isEmpty()) {
+            Semver newest = candidates.stream()
                     .map(Semver::parse)
                     .filter(Optional::isPresent)
                     .map(Optional::get)
                     .max(Comparator.naturalOrder())
                     .orElseThrow();
-            String exact = versioned.stream()
+            String exact = candidates.stream()
                     .filter(tag -> tag.equals(newest.toString()))
                     .findFirst()
                     .orElse(null);
             if (exact != null) {
                 return exact;
             }
-            return versioned.stream().filter(tag -> Semver.parse(tag).map(version -> version.equals(newest)).orElse(false))
+            return candidates.stream().filter(tag -> Semver.parse(tag).map(version -> version.equals(newest)).orElse(false))
                     .findFirst()
-                    .orElse(versioned.get(0));
+                    .orElse(candidates.get(0));
         }
         if (tags.contains("latest")) {
             return "latest";
@@ -184,12 +206,69 @@ public class GenericRegistryClient implements RegistryClient {
         return tags.get(0);
     }
 
+    private static boolean isPreRelease(String tag) {
+        String value = tag.split("\\+", 2)[0];
+        return value.indexOf('-') >= 0;
+    }
+
+    private String nextPageUrl(String linkHeader, String base) {
+        if (linkHeader == null || linkHeader.isBlank()) {
+            return null;
+        }
+        int nextPos = linkHeader.indexOf("rel=\"next\"");
+        if (nextPos < 0) {
+            nextPos = linkHeader.indexOf("rel=next");
+        }
+        if (nextPos < 0) {
+            return null;
+        }
+        int start = linkHeader.lastIndexOf('<', nextPos);
+        int end = linkHeader.indexOf('>', start + 1);
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        String next = linkHeader.substring(start + 1, end);
+        try {
+            return URI.create(base).resolve(next).toString();
+        } catch (IllegalArgumentException e) {
+            log.warn("Invalid registry pagination link: {}", next);
+            return null;
+        }
+    }
+
     private HttpResponse<String> send(String url, Map<String, String> headers) throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(10))
-                .GET();
-        headers.forEach(builder::header);
-        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        int maxAttempts = 4;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .GET();
+            headers.forEach(builder::header);
+            HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            int status = response.statusCode();
+            if (status != 429 && status != 500 && status != 502 && status != 503 && status != 504) {
+                return response;
+            }
+            if (attempt == maxAttempts) {
+                return response;
+            }
+            long delayMs = retryDelay(response, attempt);
+            log.warn("Registry request {} returned {} (attempt {}/{}); retrying in {} ms",
+                    url, status, attempt, maxAttempts, delayMs);
+            Thread.sleep(delayMs);
+        }
+        throw new IOException("Registry request failed: " + url);
+    }
+
+    private long retryDelay(HttpResponse<String> response, int attempt) {
+        String retryAfter = response.headers().firstValue("Retry-After").orElse("");
+        try {
+            long seconds = Long.parseLong(retryAfter.trim());
+            return Math.min(seconds * 1000L, 30_000L);
+        } catch (NumberFormatException ignored) {
+            // Fall through to exponential backoff.
+        }
+        long delayMs = 1000L * (1L << (attempt - 1));
+        return Math.min(delayMs, 20_000L);
     }
 
     private String encode(String value) {

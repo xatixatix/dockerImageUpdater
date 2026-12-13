@@ -82,18 +82,19 @@ public class ContainerMonitorService {
             currentTag = "<none>";
         }
 
-        String currentDigest = matchingDigest(container.repoDigests(), container.image());
+        String currentDigest = matchingDigest(container.repoDigests(), container.image(), container.imageId());
         NewestImage newest = registryClient.findNewest(container.image());
+        String displayCurrentTag = resolveCurrentTag(currentTag, currentDigest, newest);
 
         return new ContainerItem(
                 container.id(),
                 container.name(),
                 container.image(),
-                currentTag,
+                displayCurrentTag,
                 currentDigest,
                 newest.tag(),
                 newest.digest(),
-                determineStatus(currentTag, currentDigest, newest),
+                determineStatus(displayCurrentTag, currentDigest, newest),
                 container.status(),
                 container.ports(),
                 container.createdAt(),
@@ -119,9 +120,10 @@ public class ContainerMonitorService {
         return "latest";
     }
 
-    private String matchingDigest(List<String> digests, String image) {
+    private String matchingDigest(List<String> digests, String image, String imageId) {
+        String fallback = (imageId != null && imageId.startsWith("sha256:")) ? imageId : null;
         if (digests == null || digests.isEmpty()) {
-            return null;
+            return fallback;
         }
         String wanted = RegistryReference.parse(image).fullRepository();
         for (String digest : digests) {
@@ -130,7 +132,17 @@ public class ContainerMonitorService {
                 return digest.substring(at + 1);
             }
         }
-        return digests.get(0);
+        return fallback != null ? fallback : digests.get(0);
+    }
+
+    private String resolveCurrentTag(String currentTag, String currentDigest, NewestImage newest) {
+        if (currentTag == null || currentDigest == null || newest == null || !newest.isKnown() || newest.tag() == null) {
+            return currentTag;
+        }
+        if (Semver.parse(currentTag).isPresent()) {
+            return currentTag;
+        }
+        return currentDigest.equals(newest.digest()) ? newest.tag() : currentTag;
     }
 
     private UpdateStatus determineStatus(String currentTag, String currentDigest, NewestImage newest) {
