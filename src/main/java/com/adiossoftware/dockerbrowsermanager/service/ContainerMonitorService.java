@@ -12,10 +12,15 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class ContainerMonitorService {
@@ -32,10 +37,18 @@ public class ContainerMonitorService {
             "CONTAINER_VERSION"
     );
 
+    private static final Pattern VERSION_PATTERN = Pattern.compile(
+            "(?<![A-Za-z0-9._])[vV]?(\\d{1,4}\\.\\d{1,2}\\.\\d+(?:-[0-9A-Za-z.-]+)?)(?![A-Za-z0-9.-])"
+    );
+
     private final DockerCliClient dockerCli;
     private final RegistryClients registryClient;
     private final SnapshotRepository repository;
     private final AppProperties properties;
+    private final Map<String, ProbeCache> probeCache = new ConcurrentHashMap<>();
+
+    private record ProbeCache(String version, OffsetDateTime attemptedAt) {
+    }
 
     public ContainerMonitorService(
             DockerCliClient dockerCli,
@@ -62,7 +75,7 @@ public class ContainerMonitorService {
         OffsetDateTime checkedAt = OffsetDateTime.now();
         List<DockerCliClient.RawContainer> rawContainers = dockerCli.listRunningContainers();
         List<ContainerItem> items = rawContainers.stream()
-                .map(container -> toItem(container))
+                .map(this::toItem)
                 .toList();
 
         try {
@@ -95,24 +108,29 @@ public class ContainerMonitorService {
         }
 
         String currentDigest = matchingDigest(container.repoDigests(), container.image(), container.imageId());
-                NewestImage newest = registryClient.findNewest(container.image());
-                String configuredVersion = configuredVersion(container);
-                String displayCurrentTag = resolveCurrentTag(currentTag, currentDigest, newest);
-                if (isFloatingTag(currentTag) && configuredVersion != null) {
-                    displayCurrentTag = sameStableVersion(configuredVersion, newest.tag())
-                            ? newest.tag()
-                            : configuredVersion;
-                }
+        NewestImage newest = registryClient.findNewest(container.image());
 
-                return new ContainerItem(
-                        container.id(),
-                        container.name(),
-                        container.image(),
-                        displayCurrentTag,
-                        currentDigest,
-                        newest.tag(),
-                        newest.digest(),
-                        determineStatus(displayCurrentTag, currentDigest, configuredVersion, newest),
+        String currentVersion = configuredVersion(container);
+        if (currentVersion == null && isFloatingTag(currentTag) && properties.probeFloatingTagVersions()) {
+            currentVersion = probedVersion(container);
+        }
+
+        String displayCurrentTag = resolveCurrentTag(currentTag, currentDigest, newest);
+        if (isFloatingTag(currentTag) && currentVersion != null) {
+            displayCurrentTag = sameStableVersion(currentVersion, newest.tag())
+                    ? newest.tag()
+                    : currentVersion;
+        }
+
+        return new ContainerItem(
+                container.id(),
+                container.name(),
+                container.image(),
+                displayCurrentTag,
+                currentDigest,
+                newest.tag(),
+                newest.digest(),
+                determineStatus(displayCurrentTag, currentDigest, currentVersion, newest),
                 container.status(),
                 container.ports(),
                 container.createdAt(),
@@ -154,73 +172,146 @@ public class ContainerMonitorService {
     }
 
     private String resolveCurrentTag(String currentTag, String currentDigest, NewestImage newest) {
-            if (currentTag == null || currentDigest == null || newest == null || !newest.isKnown() || newest.tag() == null) {
-                return currentTag;
-            }
-            if (Semver.parse(currentTag).isPresent()) {
-                return currentTag;
-            }
-            return currentDigest.equals(newest.digest()) ? newest.tag() : currentTag;
+        if (currentTag == null || currentDigest == null || newest == null || !newest.isKnown() || newest.tag() == null) {
+            return currentTag;
         }
+        if (Semver.parse(currentTag).isPresent()) {
+            return currentTag;
+        }
+        return currentDigest.equals(newest.digest()) ? newest.tag() : currentTag;
+    }
 
-        private String configuredVersion(DockerCliClient.RawContainer container) {
-            if (container.labels() != null) {
-                for (String key : List.of("org.opencontainers.image.version", "version", "app.version")) {
-                    String value = container.labels().get(key);
-                    if (value != null && !value.isBlank()) {
-                        return value.trim();
-                    }
+    private String configuredVersion(DockerCliClient.RawContainer container) {
+        if (container.labels() != null) {
+            for (String key : List.of("org.opencontainers.image.version", "version", "app.version")) {
+                String value = container.labels().get(key);
+                if (value != null && !value.isBlank()) {
+                    return value.trim();
                 }
             }
-            if (container.env() != null) {
-                for (String entry : container.env()) {
-                    int eq = entry.indexOf('=');
-                    if (eq <= 0) {
-                        continue;
-                    }
-                    String key = entry.substring(0, eq).toUpperCase(Locale.ROOT);
-                    String value = entry.substring(eq + 1).trim();
-                    if (VERSION_ENV_KEYS.contains(key) && !value.isBlank()) {
-                        return value;
-                    }
+        }
+        if (container.env() != null) {
+            for (String entry : container.env()) {
+                int eq = entry.indexOf('=');
+                if (eq <= 0) {
+                    continue;
+                }
+                String key = entry.substring(0, eq).toUpperCase(Locale.ROOT);
+                String value = entry.substring(eq + 1).trim();
+                if (VERSION_ENV_KEYS.contains(key) && !value.isBlank()) {
+                    return value;
                 }
             }
+        }
+        return null;
+    }
+
+    private String probedVersion(DockerCliClient.RawContainer container) {
+        List<String> command = versionCommand(container);
+        if (command == null) {
             return null;
         }
-
-        private boolean isFloatingTag(String tag) {
-            return tag != null && !"<none>".equals(tag) && Semver.parse(tag).isEmpty();
+        String key = container.id() + ":" + (container.imageId() == null ? container.image() : container.imageId());
+        ProbeCache cached = probeCache.get(key);
+        OffsetDateTime now = OffsetDateTime.now();
+        if (cached != null) {
+            if (cached.version() != null || now.isBefore(cached.attemptedAt().plusMinutes(5))) {
+                return cached.version();
+            }
         }
 
-        private boolean sameStableVersion(String left, String right) {
-            if (left == null || right == null || isPreRelease(left) || isPreRelease(right)) {
-                return false;
-            }
-            Optional<Semver> leftVersion = Semver.parse(left);
-            Optional<Semver> rightVersion = Semver.parse(right);
-            return leftVersion.isPresent() && rightVersion.isPresent()
-                    && leftVersion.get().equals(rightVersion.get());
+        String output = dockerCli.tryRun(execCommand(container, command).toArray(String[]::new));
+        String version = parseVersion(output);
+        probeCache.put(key, new ProbeCache(version, now));
+        if (version != null) {
+            log.debug("Probed version {} for container {} ({})", version, container.name(), container.image());
         }
+        return version;
+    }
 
-        private static boolean isPreRelease(String tag) {
-            if (tag == null) {
-                return false;
+    private List<String> versionCommand(DockerCliClient.RawContainer container) {
+        String binary = probeBinary(container.entrypoint());
+        if (binary == null) {
+            String cmdBinary = probeBinary(container.cmd());
+            if (cmdBinary != null && cmdBinary.contains("/")) {
+                binary = cmdBinary;
             }
-            String value = tag.split("\\+", 2)[0];
-            return value.indexOf('-') >= 0;
         }
+        return binary == null ? null : List.of(binary, "--version");
+    }
 
-        private UpdateStatus determineStatus(String currentTag, String currentDigest, String currentVersion, NewestImage newest) {
-            if (newest == null || !newest.isKnown() || newest.tag() == null) {
-                return UpdateStatus.UNKNOWN;
-            }
-            if ("<none>".equals(currentTag) && currentDigest == null && currentVersion == null) {
-                return UpdateStatus.UNKNOWN;
-            }
-            if (currentVersion != null && sameStableVersion(currentVersion, newest.tag())) {
-                return UpdateStatus.UP_TO_DATE;
-            }
-            if (currentDigest != null && newest.digest() != null) {
+    private List<String> execCommand(DockerCliClient.RawContainer container, List<String> command) {
+        if (command == null) {
+            return null;
+        }
+        List<String> exec = new ArrayList<>();
+        exec.add(properties.dockerPath());
+        exec.add("exec");
+        exec.add(container.id());
+        exec.addAll(command);
+        return exec;
+    }
+
+    private String probeBinary(List<String> command) {
+        if (command == null || command.isEmpty()) {
+            return null;
+        }
+        String candidate = command.get(0);
+        return isProbeable(candidate) ? candidate : null;
+    }
+
+    private boolean isProbeable(String candidate) {
+        if (candidate == null || candidate.isBlank()) {
+            return false;
+        }
+        String name = candidate.substring(candidate.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        if (Set.of("sh", "bash", "dash", "zsh", "env", "busybox", "tini", "dumb-init").contains(name)) {
+            return false;
+        }
+        return !candidate.endsWith(".sh") && !candidate.endsWith(".bash") && !candidate.endsWith(".zsh");
+    }
+
+    private String parseVersion(String output) {
+        if (output == null || output.isBlank()) {
+            return null;
+        }
+        Matcher matcher = VERSION_PATTERN.matcher(output);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private boolean isFloatingTag(String tag) {
+        return tag != null && !"<none>".equals(tag) && Semver.parse(tag).isEmpty();
+    }
+
+    private boolean sameStableVersion(String left, String right) {
+        if (left == null || right == null || isPreRelease(left) || isPreRelease(right)) {
+            return false;
+        }
+        Optional<Semver> leftVersion = Semver.parse(left);
+        Optional<Semver> rightVersion = Semver.parse(right);
+        return leftVersion.isPresent() && rightVersion.isPresent()
+                && leftVersion.get().equals(rightVersion.get());
+    }
+
+    private static boolean isPreRelease(String tag) {
+        if (tag == null) {
+            return false;
+        }
+        String value = tag.split("\\+", 2)[0];
+        return value.indexOf('-') >= 0;
+    }
+
+    private UpdateStatus determineStatus(String currentTag, String currentDigest, String currentVersion, NewestImage newest) {
+        if (newest == null || !newest.isKnown() || newest.tag() == null) {
+            return UpdateStatus.UNKNOWN;
+        }
+        if ("<none>".equals(currentTag) && currentDigest == null && currentVersion == null) {
+            return UpdateStatus.UNKNOWN;
+        }
+        if (currentVersion != null && sameStableVersion(currentVersion, newest.tag())) {
+            return UpdateStatus.UP_TO_DATE;
+        }
+        if (currentDigest != null && newest.digest() != null) {
             return currentDigest.equals(newest.digest())
                     ? UpdateStatus.UP_TO_DATE
                     : UpdateStatus.UPDATE_AVAILABLE;

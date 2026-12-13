@@ -1,6 +1,7 @@
 package com.adiossoftware.dockerbrowsermanager.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.Duration;
 
@@ -9,7 +10,9 @@ public record AppProperties(
         String dockerPath,
         Duration refreshInterval,
         Duration cacheTtl,
-        Duration registryCacheTtl
+        Duration registryCacheTtl,
+        @DefaultValue("true") boolean probeFloatingTagVersions,
+        @DefaultValue("3s") Duration versionProbeTimeout
 ) {
     public AppProperties {
         if (dockerPath == null || dockerPath.isBlank()) {

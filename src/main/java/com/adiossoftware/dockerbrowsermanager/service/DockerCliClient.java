@@ -37,7 +37,7 @@ public class DockerCliClient {
             List<String> RepoDigests,
             State State
     ) {
-        record Config(String Image, List<String> Env, Map<String, String> Labels) {
+        record Config(String Image, List<String> Env, Map<String, String> Labels, List<String> Entrypoint, List<String> Cmd) {
         }
 
         record State(String Status) {
@@ -53,6 +53,8 @@ public class DockerCliClient {
             List<String> repoDigests,
             List<String> env,
             Map<String, String> labels,
+            List<String> entrypoint,
+            List<String> cmd,
             String status,
             String ports,
             String createdAt
@@ -138,12 +140,41 @@ public class DockerCliClient {
                     info.RepoDigests(),
                     info.Config() != null ? info.Config().Env() : null,
                     info.Config() != null ? info.Config().Labels() : null,
+                    info.Config() != null ? info.Config().Entrypoint() : null,
+                    info.Config() != null ? info.Config().Cmd() : null,
                     status,
                     entry.Ports(),
                     entry.CreatedAt()
             ));
         }
         return result;
+    }
+
+    String tryRun(String... command) {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        try {
+            Process process = builder.start();
+            StringBuilder stdout = new StringBuilder();
+            StringBuilder stderr = new StringBuilder();
+            Thread outThread = new Thread(() -> drain(process.getInputStream(), stdout));
+            Thread errThread = new Thread(() -> drain(process.getErrorStream(), stderr));
+            outThread.start();
+            errThread.start();
+
+            if (!process.waitFor(properties.versionProbeTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly();
+                return null;
+            }
+            outThread.join(1_000);
+            errThread.join(1_000);
+
+            return process.exitValue() == 0 ? stdout.toString().trim() : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     private String run(String... command) {

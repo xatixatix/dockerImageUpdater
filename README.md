@@ -96,6 +96,19 @@ status, ports and creation time. Private or auth-protected registries return
 - Other registries use the Registry v2 API with the anonymous token flow. Public
   anonymous registries work; private ones need credentials outside this MVP.
 
+## How the current version is shown
+
+- Image labels/env (`org.opencontainers.image.version`, `VERSION`,
+  `IMMICH_BUILD_IMAGE`, etc.) are used when present.
+- For floating tags such as `latest` with no image metadata, the backend runs
+  `<entrypoint> --version` inside the container (cached per container/image) and
+  parses the first version-like token. That is how the running cloudflared
+  version is displayed.
+- Disable the probe with `app.probe-floating-tag-versions=false`; change
+  `app.version-probe-timeout` (default 3s) if a slow image needs more time.
+  The probe only runs for floating tags without metadata and skips shell/script
+  entrypoints.
+
 ## Configuration
 
 Compose sets `POSTGRES_PASSWORD` (default `postgres`), points the backend at
