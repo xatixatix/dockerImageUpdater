@@ -125,6 +125,7 @@ For a host/dev run, `src/main/resources/application.properties` uses:
 - `app.refresh-interval` — container list refresh (default 30s)
 - `app.cache-ttl` — API snapshot cache (default 20s)
 - `app.registry-cache-ttl` — registry lookup cache (default 24h)
+- `app.registry-max-tag-pages` — max tag pages per generic registry (default 500); if a repository exceeds it, the app reports Unknown instead of a possibly stale newest tag
 - `app.scan-interval` — full version scan and email check (default 24h)
 - Datasource settings point at `localhost:5554/docker_browser_manager`
   (user/password `postgres`/`postgres` for the local container)

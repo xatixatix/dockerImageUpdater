@@ -11,6 +11,7 @@ public record AppProperties(
         Duration refreshInterval,
         Duration cacheTtl,
         Duration registryCacheTtl,
+        @DefaultValue("500") int registryMaxTagPages,
         @DefaultValue("true") boolean probeFloatingTagVersions,
         @DefaultValue("3s") Duration versionProbeTimeout
 ) {

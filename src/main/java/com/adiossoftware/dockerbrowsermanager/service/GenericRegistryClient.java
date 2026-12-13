@@ -30,10 +30,10 @@ import java.util.regex.Pattern;
 @Component
 public class GenericRegistryClient implements RegistryClient {
 
-    private static final int MAX_TAG_PAGES = 200;
+    private final int maxTagPages;
 
-    private record CacheEntry(NewestImage value, Instant expiresAt) {
-    }
+        private record CacheEntry(NewestImage value, Instant expiresAt) {
+        }
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -43,6 +43,7 @@ public class GenericRegistryClient implements RegistryClient {
     public GenericRegistryClient(ObjectMapper objectMapper, AppProperties properties) {
         this.objectMapper = objectMapper;
         this.ttl = properties.registryCacheTtl();
+        this.maxTagPages = properties.registryMaxTagPages();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -115,43 +116,28 @@ public class GenericRegistryClient implements RegistryClient {
         }
 
         String firstUrl = base + "/v2/" + reference.repository() + "/tags/list?n=1000";
-                TagPage first;
+
+        TagPage first;
                 try {
                     first = fetchTagPage(firstUrl, headers);
                 } catch (Exception e) {
                     return NewestImage.unknown(e.getMessage());
                 }
 
-                String lastUrl = lastPageUrl(first.link(), base);
-                List<String> tagNames;
-                int pages;
-                if (lastUrl != null && !lastUrl.equals(firstUrl)) {
-                    try {
-                        TagPage last = fetchTagPage(lastUrl, headers);
-                        boolean hasStable = last.tags().stream()
-                                .anyMatch(tag -> Semver.parse(tag).isPresent() && !isPreRelease(tag));
-                        if (hasStable) {
-                            tagNames = last.tags();
-                            pages = 1;
-                            log.info("Loaded {} tags from last page for {}", tagNames.size(), reference.repository());
-                        } else {
-                            LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
-                            tagNames = loaded.tags();
-                            pages = loaded.pages();
-                        }
-                    } catch (Exception e) {
-                        log.warn("Unable to read last page for {}, falling back to full pagination: {}",
-                                reference.repository(), e.getMessage());
-                        LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
-                        tagNames = loaded.tags();
-                        pages = loaded.pages();
-                    }
-                } else {
-                            LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
-                            tagNames = loaded.tags();
-                            pages = loaded.pages();
-                        }
+                LoadedTags loaded;
+                try {
+                    loaded = loadAllTags(first, reference.repository(), base, headers);
+                } catch (Exception e) {
+                    return NewestImage.unknown(e.getMessage());
+                }
 
+                if (loaded.truncated()) {
+                    return NewestImage.unknown("tag list truncated after " + loaded.pages()
+                            + " pages; increase app.registry-max-tag-pages to see newer tags");
+                }
+
+                List<String> tagNames = loaded.tags();
+                int pages = loaded.pages();
                 if (tagNames.isEmpty()) {
                     return NewestImage.unknown("no tags");
                 }
@@ -183,7 +169,7 @@ public class GenericRegistryClient implements RegistryClient {
     private record TagPage(List<String> tags, String link) {
     }
 
-    private record LoadedTags(List<String> tags, int pages) {
+    private record LoadedTags(List<String> tags, int pages, boolean truncated) {
     }
 
     private TagPage fetchTagPage(String url, Map<String, String> headers) throws IOException, InterruptedException {
@@ -216,11 +202,14 @@ public class GenericRegistryClient implements RegistryClient {
         List<String> tagNames = new ArrayList<>(first.tags());
         String next = nextPageUrl(first.link(), base);
         int pages = 1;
-        while (next != null) {
-            if (pages >= MAX_TAG_PAGES) {
-                log.warn("Tag pagination limit reached for {} after {} pages", repository, pages);
-                break;
-            }
+                boolean truncated = false;
+                while (next != null) {
+                    if (pages >= maxTagPages) {
+                        truncated = true;
+                        log.warn("Tag pagination limit reached for {} after {} pages; newer tags may not be loaded",
+                                repository, pages);
+                        break;
+                    }
             TagPage page = fetchTagPage(next, headers);
             tagNames.addAll(page.tags());
             pages++;
@@ -229,7 +218,7 @@ public class GenericRegistryClient implements RegistryClient {
                 log.debug("Collected {} tags after {} pages", tagNames.size(), pages);
             }
         }
-        return new LoadedTags(tagNames, pages);
+        return new LoadedTags(tagNames, pages, truncated);
     }
 
     private String selectNewestTag(List<String> tags) {
@@ -271,10 +260,6 @@ public class GenericRegistryClient implements RegistryClient {
 
     private String nextPageUrl(String linkHeader, String base) {
             return linkUrl(linkHeader, base, "next");
-        }
-
-        private String lastPageUrl(String linkHeader, String base) {
-            return linkUrl(linkHeader, base, "last");
         }
 
         private String linkUrl(String linkHeader, String base, String relation) {
