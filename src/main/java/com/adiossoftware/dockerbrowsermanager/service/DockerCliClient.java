@@ -37,7 +37,7 @@ public class DockerCliClient {
             List<String> RepoDigests,
             State State
     ) {
-        record Config(String Image) {
+        record Config(String Image, List<String> Env, Map<String, String> Labels) {
         }
 
         record State(String Status) {
@@ -51,6 +51,8 @@ public class DockerCliClient {
             String imageId,
             List<String> repoTags,
             List<String> repoDigests,
+            List<String> env,
+            Map<String, String> labels,
             String status,
             String ports,
             String createdAt
@@ -134,6 +136,8 @@ public class DockerCliClient {
                     info.Image(),
                     info.RepoTags(),
                     info.RepoDigests(),
+                    info.Config() != null ? info.Config().Env() : null,
+                    info.Config() != null ? info.Config().Labels() : null,
                     status,
                     entry.Ports(),
                     entry.CreatedAt()

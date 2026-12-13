@@ -111,47 +111,50 @@ public class GenericRegistryClient implements RegistryClient {
             return NewestImage.unknown("registry returned HTTP " + root.statusCode());
         }
 
-        List<String> tagNames = new ArrayList<>();
-        String tagsUrl = base + "/v2/" + reference.repository() + "/tags/list?n=1000";
-        int page = 0;
-        while (tagsUrl != null) {
-            if (++page > MAX_TAG_PAGES) {
-                log.warn("Tag pagination limit reached for {} after {} pages", reference.repository(), MAX_TAG_PAGES);
-                break;
-            }
-
-            HttpResponse<String> tagsResponse = send(tagsUrl, headers);
-            if (tagsResponse.statusCode() == 401 || tagsResponse.statusCode() == 403) {
-                return NewestImage.unknown("registry requires authentication");
-            }
-            if (tagsResponse.statusCode() == 404) {
-                return NewestImage.unknown("repository not found");
-            }
-            if (tagsResponse.statusCode() != 200) {
-                return NewestImage.unknown("registry returned HTTP " + tagsResponse.statusCode());
-            }
-
-            JsonNode tagsNode = objectMapper.readTree(tagsResponse.body()).path("tags");
-            if (!tagsNode.isArray()) {
-                return NewestImage.unknown("registry did not return a tag list");
-            }
-            tagsNode.forEach(node -> {
-                if (node.isTextual()) {
-                    tagNames.add(node.asText());
+        String firstUrl = base + "/v2/" + reference.repository() + "/tags/list?n=1000";
+                TagPage first;
+                try {
+                    first = fetchTagPage(firstUrl, headers);
+                } catch (Exception e) {
+                    return NewestImage.unknown(e.getMessage());
                 }
-            });
 
-            String link = tagsResponse.headers().firstValue("Link").orElse("");
-            tagsUrl = nextPageUrl(link, base);
-            if (page % 10 == 0) {
-                log.debug("Collected {} tags for {} after {} pages", tagNames.size(), reference.repository(), page);
-            }
-        }
+                String lastUrl = lastPageUrl(first.link(), base);
+                List<String> tagNames;
+                int pages;
+                if (lastUrl != null && !lastUrl.equals(firstUrl)) {
+                    try {
+                        TagPage last = fetchTagPage(lastUrl, headers);
+                        boolean hasStable = last.tags().stream()
+                                .anyMatch(tag -> Semver.parse(tag).isPresent() && !isPreRelease(tag));
+                        if (hasStable) {
+                            tagNames = last.tags();
+                            pages = 1;
+                            log.info("Loaded {} tags from last page for {}", tagNames.size(), reference.repository());
+                        } else {
+                            LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
+                            tagNames = loaded.tags();
+                            pages = loaded.pages();
+                        }
+                    } catch (Exception e) {
+                        log.warn("Unable to read last page for {}, falling back to full pagination: {}",
+                                reference.repository(), e.getMessage());
+                        LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
+                        tagNames = loaded.tags();
+                        pages = loaded.pages();
+                    }
+                } else {
+                            LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
+                            tagNames = loaded.tags();
+                            pages = loaded.pages();
+                        }
 
-        if (tagNames.isEmpty()) {
-            return NewestImage.unknown("no tags");
-        }
-        log.info("Loaded {} tags from {} pages for {}", tagNames.size(), page, reference.repository());
+                if (tagNames.isEmpty()) {
+                    return NewestImage.unknown("no tags");
+                }
+                if (pages > 1) {
+                    log.info("Loaded {} tags from {} pages for {}", tagNames.size(), pages, reference.repository());
+                }
 
         String newestTag = selectNewestTag(tagNames);
         String accept = String.join(", ",
@@ -172,6 +175,58 @@ public class GenericRegistryClient implements RegistryClient {
         }
         String digest = manifest.headers().firstValue("Docker-Content-Digest").orElse(null);
         return new NewestImage(newestTag, digest, reference.registry(), null);
+    }
+
+    private record TagPage(List<String> tags, String link) {
+    }
+
+    private record LoadedTags(List<String> tags, int pages) {
+    }
+
+    private TagPage fetchTagPage(String url, Map<String, String> headers) throws IOException, InterruptedException {
+        HttpResponse<String> response = send(url, headers);
+        if (response.statusCode() == 401 || response.statusCode() == 403) {
+            throw new IOException("registry requires authentication");
+        }
+        if (response.statusCode() == 404) {
+            throw new IOException("repository not found");
+        }
+        if (response.statusCode() != 200) {
+            throw new IOException("registry returned HTTP " + response.statusCode());
+        }
+        JsonNode tagsNode = objectMapper.readTree(response.body()).path("tags");
+        if (!tagsNode.isArray()) {
+            throw new IOException("registry did not return a tag list");
+        }
+        List<String> tags = new ArrayList<>();
+        tagsNode.forEach(node -> {
+            if (node.isTextual()) {
+                tags.add(node.asText());
+            }
+        });
+        String link = response.headers().firstValue("Link").orElse("");
+        return new TagPage(tags, link);
+    }
+
+    private LoadedTags loadAllTags(TagPage first, String repository, String base, Map<String, String> headers)
+            throws IOException, InterruptedException {
+        List<String> tagNames = new ArrayList<>(first.tags());
+        String next = nextPageUrl(first.link(), base);
+        int pages = 1;
+        while (next != null) {
+            if (pages >= MAX_TAG_PAGES) {
+                log.warn("Tag pagination limit reached for {} after {} pages", repository, pages);
+                break;
+            }
+            TagPage page = fetchTagPage(next, headers);
+            tagNames.addAll(page.tags());
+            pages++;
+            next = nextPageUrl(page.link(), base);
+            if (pages % 10 == 0) {
+                log.debug("Collected {} tags after {} pages", tagNames.size(), pages);
+            }
+        }
+        return new LoadedTags(tagNames, pages);
     }
 
     private String selectNewestTag(List<String> tags) {
@@ -212,29 +267,37 @@ public class GenericRegistryClient implements RegistryClient {
     }
 
     private String nextPageUrl(String linkHeader, String base) {
-        if (linkHeader == null || linkHeader.isBlank()) {
-            return null;
+            return linkUrl(linkHeader, base, "next");
         }
-        int nextPos = linkHeader.indexOf("rel=\"next\"");
-        if (nextPos < 0) {
-            nextPos = linkHeader.indexOf("rel=next");
+
+        private String lastPageUrl(String linkHeader, String base) {
+            return linkUrl(linkHeader, base, "last");
         }
-        if (nextPos < 0) {
-            return null;
+
+        private String linkUrl(String linkHeader, String base, String relation) {
+            if (linkHeader == null || linkHeader.isBlank()) {
+                return null;
+            }
+            int pos = linkHeader.indexOf("rel=\"" + relation + "\"");
+            if (pos < 0) {
+                pos = linkHeader.indexOf("rel=" + relation);
+            }
+            if (pos < 0) {
+                return null;
+            }
+            int start = linkHeader.lastIndexOf('<', pos);
+            int end = linkHeader.indexOf('>', start + 1);
+            if (start < 0 || end <= start) {
+                return null;
+            }
+            String url = linkHeader.substring(start + 1, end);
+            try {
+                return URI.create(base).resolve(url).toString();
+            } catch (IllegalArgumentException e) {
+                log.warn("Invalid registry pagination link: {}", url);
+                return null;
+            }
         }
-        int start = linkHeader.lastIndexOf('<', nextPos);
-        int end = linkHeader.indexOf('>', start + 1);
-        if (start < 0 || end <= start) {
-            return null;
-        }
-        String next = linkHeader.substring(start + 1, end);
-        try {
-            return URI.create(base).resolve(next).toString();
-        } catch (IllegalArgumentException e) {
-            log.warn("Invalid registry pagination link: {}", next);
-            return null;
-        }
-    }
 
     private HttpResponse<String> send(String url, Map<String, String> headers) throws IOException, InterruptedException {
         int maxAttempts = 4;
