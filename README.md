@@ -77,9 +77,12 @@ with IntelliJ or any Maven 3.9+ install.
 
 ## API
 
-- `GET /api/containers` — current list (cache for 20s, refresh every 30s)
+- `GET /api/containers` — current list (list cache for 20s, container refresh every 30s; version lookups are cached for 24h)
 - `GET /api/containers?refresh=true` — force a Docker/registry refresh
 - `POST /api/containers/refresh` — force a refresh
+- `GET /api/settings` — email notification settings; the SMTP password is never returned (`smtpPasswordSet` says whether one is stored)
+- `PUT /api/settings` — save notification settings. A blank `smtpPassword` keeps the stored password.
+- `POST /api/settings/test` — send a test email using the saved settings
 
 Each row contains the container id/name, image, current tag/digest, newest
 tag/digest, an `UPDATE_AVAILABLE`, `UP_TO_DATE` or `UNKNOWN` status, runtime
@@ -88,7 +91,7 @@ status, ports and creation time. Private or auth-protected registries return
 
 ## How the newest tag is chosen
 
-- Docker Hub tags are read through the Hub API (up to 10 pages, cached 10 minutes
+- Docker Hub tags are read through the Hub API (up to 10 pages, cached 24h
   per repository).
 - The highest semantic version wins. Prefer an exact/base tag (`19.0`,
   `1.30.9`) over variant tags such as `-alpine`, `-slim`, `-bookworm`, then
@@ -113,21 +116,38 @@ status, ports and creation time. Private or auth-protected registries return
 
 Compose sets `POSTGRES_PASSWORD` (default `postgres`), points the backend at
 `db:5432` (the DB container listens on 5432; host port 5554 maps to it), sets
-`DOCKER_HOST=unix:///var/run/docker.sock`, and overrides the
-refresh/cache timers to 30s/20s/10m.
+`DOCKER_HOST=unix:///var/run/docker.sock`, and overrides the timers to
+30s/20s/24h/24h.
 
 For a host/dev run, `src/main/resources/application.properties` uses:
 
 - `app.docker-path` — Docker executable (default `docker`)
-- `app.refresh-interval` — scheduled refresh (default 30s)
-- `app.cache-ttl` — API cache (default 20s)
-- `app.registry-cache-ttl` — registry lookup cache (default 10m)
+- `app.refresh-interval` — container list refresh (default 30s)
+- `app.cache-ttl` — API snapshot cache (default 20s)
+- `app.registry-cache-ttl` — registry lookup cache (default 24h)
+- `app.scan-interval` — full version scan and email check (default 24h)
 - Datasource settings point at `localhost:5554/docker_browser_manager`
   (user/password `postgres`/`postgres` for the local container)
 
 The backend shells out to the Docker CLI, so Docker must be installed and on the
 PATH (or set `app.docker-path` to the full executable path). The backend image
 includes the Docker CLI and expects `/var/run/docker.sock` to be mounted.
+
+## Email notifications
+
+Open **Settings** from the dashboard (or `/settings`), enable the notification
+switch, enter the recipient and SMTP settings, then use **Send test email**.
+Version checks run at startup and every 24 hours. When a new image digest is
+found, one email is sent listing the containers that have that update; updates
+that were already notified are not emailed again until a newer digest appears.
+Disabling the switch stops emails while the version scan continues.
+
+The SMTP password is stored in the app database and is never returned by
+`GET /api/settings`; leave it blank when saving to keep the stored password.
+Ports 587 and 465 use STARTTLS/SSL automatically; other ports send without TLS.
+The settings are stored in `app_settings` and notification state in
+`docker_update_notification`. Keep the deployment on a trusted network — the
+app has no login and the API can change these settings.
 
 ## Notes
 

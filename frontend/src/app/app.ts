@@ -1,5 +1,7 @@
-import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Settings } from './settings/settings';
+import { SettingsUiService } from './settings-ui.service';
 
 interface ContainerItem {
   id: string;
@@ -27,7 +29,8 @@ interface ContainerResponse {
   selector: 'app-root',
   standalone: true,
   templateUrl: './app.html',
-  styleUrl: './app.css'
+  styleUrl: './app.css',
+  imports: [Settings]
 })
 export class App implements OnInit, OnDestroy {
   protected readonly containers = signal<ContainerItem[]>([]);
@@ -35,6 +38,7 @@ export class App implements OnInit, OnDestroy {
   protected readonly error = signal<string | null>(null);
   protected readonly lastUpdated = signal<string>('—');
   protected readonly source = signal<string>('live');
+  protected readonly ui = inject(SettingsUiService);
 
   protected readonly updateCount = computed(() =>
     this.containers().filter(container => container.updateStatus === 'UPDATE_AVAILABLE').length
@@ -62,6 +66,14 @@ export class App implements OnInit, OnDestroy {
     if (this.refreshTimer !== undefined) {
       window.clearInterval(this.refreshTimer);
     }
+  }
+
+  protected openSettings(): void {
+    this.ui.open();
+  }
+
+  protected closeSettings(): void {
+    this.ui.close();
   }
 
   protected refresh(): void {

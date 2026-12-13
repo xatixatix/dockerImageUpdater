@@ -21,4 +21,10 @@ public class RegistryClients implements RegistryClient {
         }
         return generic.findNewest(imageReference);
     }
+
+    @Override
+    public void clearCache() {
+        dockerHub.clearCache();
+        generic.clearCache();
+    }
 }

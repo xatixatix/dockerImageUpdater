@@ -1,20 +1,26 @@
-<div class="page">
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">
-        <span class="logo-layer"></span>
+@if (ui.isOpen()) {
+  <app-settings></app-settings>
+} @else {
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <span class="logo-layer"></span>
+        </div>
+        <div class="brand-text">
+          <h1>Docker Browser Manager</h1>
+          <p>Running containers and the newest images available online</p>
+        </div>
       </div>
-      <div class="brand-text">
-        <h1>Docker Browser Manager</h1>
-        <p>Running containers and the newest images available online</p>
-      </div>
-    </div>
 
-    <button type="button" class="refresh" [disabled]="loading()" (click)="refresh()">
-      <span class="spin" [class.spinning]="loading()" aria-hidden="true">↻</span>
-      {{ loading() ? 'Refreshing…' : 'Refresh' }}
-    </button>
-  </header>
+      <div class="topbar-actions">
+        <button type="button" class="settings-link" (click)="openSettings()">Settings</button>
+        <button type="button" class="refresh" [disabled]="loading()" (click)="refresh()">
+          <span class="spin" [class.spinning]="loading()" aria-hidden="true">↻</span>
+          {{ loading() ? 'Refreshing…' : 'Refresh' }}
+        </button>
+      </div>
+    </header>
 
   @if (error()) {
     <div class="error" role="alert">
@@ -123,6 +129,7 @@
 
   <footer class="footer">
     <span>Last updated {{ lastUpdated() }}</span>
-    <span class="muted">{{ sourceLabel() }} · Auto-refresh every 30s</span>
+    <span class="muted">{{ sourceLabel() }} · Container list: 30s · Version scan: 24h</span>
   </footer>
-</div>
+  </div>
+}

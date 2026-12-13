@@ -75,6 +75,11 @@ public class DockerHubRegistryClient implements RegistryClient {
         }
     }
 
+    @Override
+    public void clearCache() {
+        cache.clear();
+    }
+
     private List<Tag> fetchTags(String repository) throws IOException, InterruptedException {
         List<Tag> tags = new ArrayList<>();
         String url = "https://hub.docker.com/v2/repositories/" + repository

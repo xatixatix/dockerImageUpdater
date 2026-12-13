@@ -1,10 +1,9 @@
 package com.adiossoftware.dockerbrowsermanager.service;
 
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.adiossoftware.dockerbrowsermanager.config.AppProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -27,10 +26,9 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+@Slf4j
 @Component
 public class GenericRegistryClient implements RegistryClient {
-
-    private static final Logger log = LoggerFactory.getLogger(GenericRegistryClient.class);
 
     private static final int MAX_TAG_PAGES = 200;
 
@@ -73,6 +71,11 @@ public class GenericRegistryClient implements RegistryClient {
             cache.put(key, new CacheEntry(unknown, Instant.now().plusSeconds(60)));
             return unknown;
         }
+    }
+
+    @Override
+    public void clearCache() {
+        cache.clear();
     }
 
     private NewestImage check(RegistryReference reference) throws IOException, InterruptedException {

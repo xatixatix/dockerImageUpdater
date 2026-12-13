@@ -34,7 +34,8 @@ services:
       DOCKER_HOST: unix:///var/run/docker.sock
       APP_REFRESH_INTERVAL: 30s
       APP_CACHE_TTL: 20s
-      APP_REGISTRY_CACHE_TTL: 10m
+      APP_REGISTRY_CACHE_TTL: 24h
+      APP_SCAN_INTERVAL: 24h
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped

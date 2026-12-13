@@ -1,0 +1,101 @@
+<div class="settings-page">
+  <header class="settings-topbar">
+    <button type="button" class="back-link" (click)="goDashboard()">← Dashboard</button>
+    <div class="settings-brand">
+      <div class="settings-logo" aria-hidden="true"></div>
+      <div>
+        <h1>Email notifications</h1>
+        <p>Get an email when a new container image version is found.</p>
+      </div>
+    </div>
+  </header>
+
+  @if (!loaded()) {
+    <main class="settings-card">
+      <div class="state">Loading settings…</div>
+    </main>
+  } @else {
+    <main class="settings-card">
+      <form (ngSubmit)="save()">
+        <section class="section">
+          <div class="section-heading">
+            <div>
+              <h2>Notifications</h2>
+              <p>Version checks run at startup and every 24 hours. A new update sends one email per new image.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" name="emailNotifications" [(ngModel)]="form.emailNotifications" (change)="toggleChange()">
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-label">{{ form.emailNotifications ? 'Enabled' : 'Disabled' }}</span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="email">Email address</label>
+            <input id="email" name="emailAddress" type="email" autocomplete="email"
+                   [(ngModel)]="form.emailAddress" placeholder="you@example.com" required>
+            <p class="hint">Update notifications will be sent to this address.</p>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-heading">
+            <div>
+              <h2>SMTP server</h2>
+              <p>Leave the password blank to keep the stored password.</p>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="field">
+              <label for="smtpHost">Host</label>
+              <input id="smtpHost" name="smtpHost" [(ngModel)]="form.smtpHost" placeholder="smtp.example.com">
+            </div>
+            <div class="field compact">
+              <label for="smtpPort">Port</label>
+              <input id="smtpPort" name="smtpPort" type="number" min="1" max="65535"
+                     [(ngModel)]="form.smtpPort">
+            </div>
+            <div class="field">
+              <label for="fromEmail">From email</label>
+              <input id="fromEmail" name="fromEmail" type="email" [(ngModel)]="form.fromEmail"
+                     placeholder="noreply@example.com">
+            </div>
+            <div class="field">
+              <label for="smtpUsername">Username <span class="optional">(optional)</span></label>
+              <input id="smtpUsername" name="smtpUsername" [(ngModel)]="form.smtpUsername"
+                     placeholder="SMTP username" autocomplete="username">
+            </div>
+            <div class="field full">
+              <label for="smtpPassword">Password <span class="optional">(optional)</span></label>
+              <input id="smtpPassword" name="smtpPassword" type="password"
+                     [(ngModel)]="form.smtpPassword"
+                     placeholder="Leave blank to keep the current password" autocomplete="new-password">
+              <p class="hint">{{ passwordSet ? 'A password is currently stored.' : 'No password is stored yet.' }}</p>
+            </div>
+          </div>
+        </section>
+
+        @if (message()) {
+          <div class="message ok" role="status">{{ message() }}</div>
+        }
+        @if (error()) {
+          <div class="message error" role="alert">{{ error() }}</div>
+        }
+
+        <div class="actions">
+          <button type="submit" class="primary" [disabled]="saving()">
+            {{ saving() ? 'Saving…' : 'Save settings' }}
+          </button>
+          <button type="button" class="secondary" [disabled]="testing() || saving()"
+                  (click)="testEmail()">
+            {{ testing() ? 'Sending…' : 'Send test email' }}
+          </button>
+        </div>
+
+        <p class="footnote">
+          The test uses the settings currently saved on the server. The SMTP password is stored in the app
+          database and is never returned by the API. Keep this deployment on a trusted network.
+        </p>
+      </form>
+    </main>
+  }
+</div>
