@@ -45,7 +45,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "8081:80"
+      - "8089:8089"
     restart: unless-stopped
 
 volumes:
