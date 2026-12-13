@@ -121,7 +121,7 @@ export class App implements OnInit, OnDestroy {
       return backendMessage;
     }
     if (err.status === 0) {
-      return 'Could not reach the backend. Is Spring Boot running on port 8080?';
+      return 'Could not reach the backend. Is Spring Boot running on port 8090?';
     }
     return `Request failed with status ${err.status}.`;
   }

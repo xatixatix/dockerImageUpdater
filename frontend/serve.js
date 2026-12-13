@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, 'dist/frontend/browser');
-const backend = { hostname: '127.0.0.1', port: 8080 };
+const backend = { hostname: '127.0.0.1', port: 8090 };
 
 const types = {
   '.js': 'application/javascript',
