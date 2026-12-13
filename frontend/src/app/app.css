@@ -12,7 +12,7 @@
 
 .page {
   width: 100%;
-  max-width: 1280px;
+  max-width: none;
   margin: 0 auto;
   padding: 28px 24px 36px;
 }
@@ -199,14 +199,15 @@
 
 table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 13.5px;
-  min-width: 980px;
+  min-width: 0;
 }
 
 thead th {
   text-align: left;
-  padding: 14px 18px;
+  padding: 12px 12px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.09em;
@@ -214,11 +215,12 @@ thead th {
   color: #8fa1b8;
   background: rgba(255, 255, 255, 0.035);
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 tbody td {
-  padding: 14px 18px;
+  padding: 12px 12px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.1);
   vertical-align: top;
 }
@@ -240,7 +242,7 @@ tbody tr:hover {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 12.5px;
   color: #cbd5e1;
-  max-width: 280px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -256,12 +258,12 @@ tbody tr:hover {
 
 .note {
   margin-top: 5px;
-  max-width: 220px;
+  max-width: 100%;
   line-height: 1.35;
 }
 
 .ports {
-  max-width: 230px;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
@@ -275,7 +277,7 @@ tbody tr:hover {
   background: rgba(34, 211, 238, 0.11);
   border: 1px solid rgba(34, 211, 238, 0.25);
   white-space: nowrap;
-  max-width: 220px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -289,11 +291,15 @@ tbody tr:hover {
 .badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: 9px;
   padding: 4px 9px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 .badge.update-available {
@@ -317,9 +323,10 @@ tbody tr:hover {
 .state {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   color: #dbe3ef;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .dot {
