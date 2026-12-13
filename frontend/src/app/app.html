@@ -1,0 +1,119 @@
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <span class="logo-layer"></span>
+      </div>
+      <div class="brand-text">
+        <h1>Docker Browser Manager</h1>
+        <p>Running containers and the newest images available online</p>
+      </div>
+    </div>
+
+    <button type="button" class="refresh" [disabled]="loading()" (click)="refresh()">
+      <span class="spin" [class.spinning]="loading()" aria-hidden="true">↻</span>
+      {{ loading() ? 'Refreshing…' : 'Refresh' }}
+    </button>
+  </header>
+
+  @if (error()) {
+    <div class="error" role="alert">
+      <div class="error-text">
+        <strong>Could not load containers</strong>
+        <span>{{ error() }}</span>
+      </div>
+      <button type="button" class="retry" (click)="refresh()">Retry</button>
+    </div>
+  }
+
+  <section class="summary" aria-label="Container summary">
+    <div class="stat">
+      <span class="value">{{ containers().length }}</span>
+      <span class="label">running containers</span>
+    </div>
+    <div class="stat">
+      <span class="value warn">{{ updateCount() }}</span>
+      <span class="label">updates available</span>
+    </div>
+    <div class="stat">
+      <span class="value">{{ upToDateCount() }}</span>
+      <span class="label">up to date</span>
+    </div>
+    <div class="stat">
+      <span class="value">{{ unknownCount() }}</span>
+      <span class="label">unknown</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    @if (loading() && containers().length === 0) {
+      <div class="state-box">Loading containers…</div>
+    } @else if (containers().length === 0) {
+      <div class="state-box">
+        <strong>No running containers found</strong>
+        <span>Start a container and it will appear here automatically.</span>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Container</th>
+              <th>Image</th>
+              <th>Current version</th>
+              <th>Newest available</th>
+              <th>Update</th>
+              <th>Status</th>
+              <th>Ports</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (container of containers(); track container.id) {
+              <tr>
+                <td>
+                  <div class="name">{{ container.name }}</div>
+                  <div class="muted small">{{ container.id.slice(0, 12) }}</div>
+                </td>
+                <td>
+                  <div class="image" [title]="container.image">{{ container.image }}</div>
+                </td>
+                <td>
+                  <span class="tag">{{ container.currentTag }}</span>
+                </td>
+                <td>
+                  @if (container.newestTag) {
+                    <span class="tag newest" [title]="container.newestDigest ?? ''">{{ container.newestTag }}</span>
+                  } @else {
+                    <span class="muted">—</span>
+                  }
+                </td>
+                <td>
+                  <span class="badge" [class]="statusClass(container.updateStatus)">
+                    {{ label(container.updateStatus) }}
+                  </span>
+                  @if (container.registryNote) {
+                    <div class="muted small note">{{ container.registryNote }}</div>
+                  }
+                </td>
+                <td>
+                  <div class="state">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span>{{ container.status }}</span>
+                  </div>
+                </td>
+                <td>
+                  <div class="muted small ports" [title]="container.ports">{{ container.ports || '—' }}</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <footer class="footer">
+    <span>Last updated {{ lastUpdated() }}</span>
+    <span class="muted">{{ sourceLabel() }} · Auto-refresh every 30s</span>
+  </footer>
+</div>

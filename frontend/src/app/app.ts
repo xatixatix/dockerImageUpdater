@@ -1,0 +1,128 @@
+import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+
+interface ContainerItem {
+  id: string;
+  name: string;
+  image: string;
+  currentTag: string;
+  currentDigest: string | null;
+  newestTag: string | null;
+  newestDigest: string | null;
+  updateStatus: 'UP_TO_DATE' | 'UPDATE_AVAILABLE' | 'UNKNOWN';
+  status: string;
+  ports: string;
+  createdAt: string;
+  registryNote: string | null;
+}
+
+interface ContainerResponse {
+  containers: ContainerItem[];
+  checkedAt: string;
+  source: string;
+  message: string | null;
+}
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  templateUrl: './app.html',
+  styleUrl: './app.css'
+})
+export class App implements OnInit, OnDestroy {
+  protected readonly containers = signal<ContainerItem[]>([]);
+  protected readonly loading = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly lastUpdated = signal<string>('—');
+  protected readonly source = signal<string>('live');
+
+  protected readonly updateCount = computed(() =>
+    this.containers().filter(container => container.updateStatus === 'UPDATE_AVAILABLE').length
+  );
+  protected readonly upToDateCount = computed(() =>
+    this.containers().filter(container => container.updateStatus === 'UP_TO_DATE').length
+  );
+  protected readonly unknownCount = computed(() =>
+    this.containers().filter(container => container.updateStatus === 'UNKNOWN').length
+  );
+
+  private refreshTimer?: number;
+  private requestId = 0;
+
+  constructor(private readonly http: HttpClient) {
+    document.title = 'Docker Browser Manager';
+  }
+
+  ngOnInit(): void {
+    this.refresh();
+    this.refreshTimer = window.setInterval(() => this.refresh(), 30_000);
+  }
+
+  ngOnDestroy(): void {
+    if (this.refreshTimer !== undefined) {
+      window.clearInterval(this.refreshTimer);
+    }
+  }
+
+  protected refresh(): void {
+    const request = ++this.requestId;
+    this.loading.set(true);
+
+    this.http.get<ContainerResponse>('/api/containers').subscribe({
+      next: response => {
+        if (request !== this.requestId) {
+          return;
+        }
+        this.containers.set(response.containers ?? []);
+        this.source.set(response.source ?? 'live');
+        this.lastUpdated.set(new Date().toLocaleTimeString());
+        this.error.set(null);
+        this.loading.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        if (request !== this.requestId) {
+          return;
+        }
+        this.loading.set(false);
+        this.error.set(this.errorMessage(err));
+      }
+    });
+  }
+
+  protected label(status: ContainerItem['updateStatus']): string {
+    switch (status) {
+      case 'UPDATE_AVAILABLE':
+        return 'Update available';
+      case 'UP_TO_DATE':
+        return 'Up to date';
+      default:
+        return 'Unknown';
+    }
+  }
+
+  protected statusClass(status: ContainerItem['updateStatus']): string {
+    switch (status) {
+      case 'UPDATE_AVAILABLE':
+        return 'update-available';
+      case 'UP_TO_DATE':
+        return 'up-to-date';
+      default:
+        return 'unknown';
+    }
+  }
+
+  protected sourceLabel(): string {
+    return this.source() === 'cache' ? 'Cached' : 'Live';
+  }
+
+  private errorMessage(err: HttpErrorResponse): string {
+    const backendMessage = err.error?.message;
+    if (typeof backendMessage === 'string' && backendMessage.length > 0) {
+      return backendMessage;
+    }
+    if (err.status === 0) {
+      return 'Could not reach the backend. Is Spring Boot running on port 8080?';
+    }
+    return `Request failed with status ${err.status}.`;
+  }
+}
