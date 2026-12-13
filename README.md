@@ -24,7 +24,7 @@ Open <http://localhost:8081>.
 Services:
 
 - `db` — PostgreSQL 16, data in the `db-data` volume, PostgreSQL reachable on
-  host `127.0.0.1:5432` for local tooling.
+  host `127.0.0.1:5554` for local tooling.
 - `backend` — Spring Boot on port 8080; mounts `/var/run/docker.sock` so it can
   list the Docker daemon's containers.
 - `frontend` — Nginx serving the Angular build on port 8081 and proxying `/api`
@@ -65,10 +65,10 @@ Docker socket.
 
 The Compose stack is the supported all-in-one setup. For separate processes:
 
-1. Start the database: `docker compose up -d db` (port 5432 is bound to
+1. Start the database: `docker compose up -d db` (port 5554 is bound to
    localhost).
 2. Backend: `./mvnw spring-boot:run` (or IntelliJ's Maven). The defaults in
-   `application.properties` point at `localhost:5432`.
+   `application.properties` point at `localhost:5554`.
 3. Frontend: `cd frontend && npm install && npm start`, then open
    <http://localhost:4200>.
 
@@ -99,7 +99,7 @@ status, ports and creation time. Private or auth-protected registries return
 ## Configuration
 
 Compose sets `POSTGRES_PASSWORD` (default `postgres`), points the backend at
-`db:5432`, sets `DOCKER_HOST=unix:///var/run/docker.sock`, and overrides the
+`db:5554`, sets `DOCKER_HOST=unix:///var/run/docker.sock`, and overrides the
 refresh/cache timers to 30s/20s/10m.
 
 For a host/dev run, `src/main/resources/application.properties` uses:
@@ -108,7 +108,7 @@ For a host/dev run, `src/main/resources/application.properties` uses:
 - `app.refresh-interval` — scheduled refresh (default 30s)
 - `app.cache-ttl` — API cache (default 20s)
 - `app.registry-cache-ttl` — registry lookup cache (default 10m)
-- Datasource settings point at `localhost:5432/docker_browser_manager`
+- Datasource settings point at `localhost:5554/docker_browser_manager`
   (user/password `postgres`/`postgres` for the local container)
 
 The backend shells out to the Docker CLI, so Docker must be installed and on the
