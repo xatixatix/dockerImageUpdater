@@ -1,0 +1,7 @@
+target/
+.git/
+.gitignore
+HELP.md
+**/node_modules/
+**/dist/
+*.log
