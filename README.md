@@ -19,16 +19,16 @@ From the project root:
 docker compose up --build
 ```
 
-Open <http://localhost:8081>.
+Open <http://localhost:8089>.
 
 Services:
 
 - `db` — PostgreSQL 16, data in the `db-data` volume, PostgreSQL reachable on
-  host `127.0.0.1:5554` for local tooling.
+  host `127.0.0.1:5554` (mapped to container port 5432) for local tooling.
 - `backend` — Spring Boot on port 8090; mounts `/var/run/docker.sock` so it can
   list the Docker daemon's containers.
-- `frontend` — Nginx serving the Angular build on port 8081 and proxying `/api`
-  to the backend.
+- `frontend` — Nginx serving the Angular build on host port 8089 (container
+  port 80) and proxying `/api` to the backend.
 
 Direct API: <http://localhost:8090/api/containers>
 
@@ -44,7 +44,7 @@ restart one service with `docker compose up -d --build` or
 
 The backend needs the Docker socket. That gives it effectively full control of
 the Docker daemon (equivalent to root on the host/Pi), so keep this on a trusted
-local machine and do not expose ports 8090/8081 to the internet. There is no
+local machine and do not expose ports 8090/8089 to the internet. There is no
 login.
 
 Because the backend lists every container through the socket, the app's own
@@ -99,7 +99,8 @@ status, ports and creation time. Private or auth-protected registries return
 ## Configuration
 
 Compose sets `POSTGRES_PASSWORD` (default `postgres`), points the backend at
-`db:5554`, sets `DOCKER_HOST=unix:///var/run/docker.sock`, and overrides the
+`db:5432` (the DB container listens on 5432; host port 5554 maps to it), sets
+`DOCKER_HOST=unix:///var/run/docker.sock`, and overrides the
 refresh/cache timers to 30s/20s/10m.
 
 For a host/dev run, `src/main/resources/application.properties` uses:

@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "127.0.0.1:5554:5554"
+      - "127.0.0.1:5554:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -28,7 +28,7 @@ services:
     ports:
       - "8090:8090"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5554/docker_browser_manager
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/docker_browser_manager
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       DOCKER_HOST: unix:///var/run/docker.sock
@@ -45,7 +45,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "8089:8089"
+      - "8089:80"
     restart: unless-stopped
 
 volumes:
