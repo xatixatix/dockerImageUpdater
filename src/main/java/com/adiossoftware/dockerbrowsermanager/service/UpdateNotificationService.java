@@ -53,8 +53,13 @@ public class UpdateNotificationService {
                 .toList();
         if (newGroups.isEmpty()) {
             log.info("No new update notifications: {} update(s) already notified.", groups.size());
+            List<EmailService.NewUpdate> available = groups.values().stream()
+                    .flatMap(List::stream)
+                    .map(container -> new EmailService.NewUpdate(
+                            container.name(), container.image(), container.currentTag(), container.newestTag()))
+                    .toList();
             try {
-                emailService.sendNoUpdates(settings, containers.size(), groups.size());
+                emailService.sendNoUpdates(settings, containers.size(), available);
                 log.info("Sent no-update status notification.");
             } catch (Exception e) {
                 log.warn("Unable to send no-update status notification: {}", e.getMessage());
