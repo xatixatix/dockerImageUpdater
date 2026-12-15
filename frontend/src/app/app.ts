@@ -35,7 +35,10 @@ interface ContainerResponse {
 export class App implements OnInit, OnDestroy {
   protected readonly containers = signal<ContainerItem[]>([]);
   protected readonly loading = signal(false);
+  protected readonly checking = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly checkMessage = signal<string | null>(null);
+  protected readonly checkError = signal<string | null>(null);
   protected readonly lastUpdated = signal<string>('—');
   protected readonly source = signal<string>('live');
   protected readonly ui = inject(SettingsUiService);
@@ -97,6 +100,30 @@ export class App implements OnInit, OnDestroy {
         }
         this.loading.set(false);
         this.error.set(this.errorMessage(err));
+      }
+    });
+  }
+
+  protected checkForUpdates(): void {
+    if (this.checking()) {
+      return;
+    }
+    this.checking.set(true);
+    this.checkMessage.set(null);
+    this.checkError.set(null);
+
+    this.http.post<ContainerResponse>('/api/containers/check', null).subscribe({
+      next: response => {
+        this.containers.set(response.containers ?? []);
+        this.source.set(response.source ?? 'live');
+        this.lastUpdated.set(new Date().toLocaleTimeString());
+        this.error.set(null);
+        this.checkMessage.set(`Manual check complete at ${new Date().toLocaleTimeString()}.`);
+        this.checking.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.checking.set(false);
+        this.checkError.set(this.errorMessage(err));
       }
     });
   }

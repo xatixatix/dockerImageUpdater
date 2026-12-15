@@ -15,7 +15,11 @@
 
       <div class="topbar-actions">
         <button type="button" class="settings-link" (click)="openSettings()">Settings</button>
-        <button type="button" class="refresh" [disabled]="loading()" (click)="refresh()">
+        <button type="button" class="refresh" [disabled]="checking()" (click)="checkForUpdates()">
+          <span class="spin" [class.spinning]="checking()" aria-hidden="true">↻</span>
+          {{ checking() ? 'Checking…' : 'Check for updates' }}
+        </button>
+        <button type="button" class="refresh refresh-ghost" [disabled]="loading()" (click)="refresh()">
           <span class="spin" [class.spinning]="loading()" aria-hidden="true">↻</span>
           {{ loading() ? 'Refreshing…' : 'Refresh' }}
         </button>
@@ -30,6 +34,13 @@
       </div>
       <button type="button" class="retry" (click)="refresh()">Retry</button>
     </div>
+  }
+
+  @if (checkError()) {
+    <div class="check-message error" role="alert">{{ checkError() }}</div>
+  }
+  @if (checkMessage()) {
+    <div class="check-message" role="status">{{ checkMessage() }}</div>
   }
 
   <section class="summary" aria-label="Container summary">

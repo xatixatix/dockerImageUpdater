@@ -50,7 +50,11 @@ login.
 Because the backend lists every container through the socket, the app's own
 backend/frontend/database containers appear in the table. Images built locally
 but not pushed to a public registry show `Unknown` / "repository not found";
-that is expected. Docker Hub images are checked normally.
+that is expected. When a repository returns `repository not found`, the app
+stops checking it on the periodic refresh and skips it until a manual check or
+restart. The 24-hour scan retries Docker Hub repositories (and rechecks the
+other registries' cached values); a manual check clears the suppression for all
+registries. Docker Hub images are checked normally.
 
 ### Raspberry Pi 5
 
@@ -78,8 +82,9 @@ with IntelliJ or any Maven 3.9+ install.
 ## API
 
 - `GET /api/containers` — current list (list cache for 20s, container refresh every 30s; version lookups are cached for 24h)
-- `GET /api/containers?refresh=true` — force a Docker/registry refresh
-- `POST /api/containers/refresh` — force a refresh
+- `GET /api/containers?refresh=true` — force a Docker/registry lookup for the list (cached values may still be used)
+- `POST /api/containers/refresh` — force a list refresh
+- `POST /api/containers/check` — run a full check immediately: clear caches and not-found suppressions, re-check all images, update the list, and send notifications for new updates
 - `GET /api/settings` — email notification settings; the SMTP password is never returned (`smtpPasswordSet` says whether one is stored)
 - `PUT /api/settings` — save notification settings. A blank `smtpPassword` keeps the stored password.
 - `POST /api/settings/test` — send a test email using the saved settings
@@ -143,6 +148,13 @@ found, one email is sent listing the containers that have that update; updates
 that were already notified are not emailed again until a newer digest appears.
 Disabling the switch stops emails while the version scan continues.
 
+Use **Check for updates** on the dashboard to run the same full scan immediately.
+A manual check bypasses the "repository not found" suppression for every
+registry; the 24-hour scan retries Docker Hub not-found repositories but leaves
+generic-registry not-found repositories suppressed until a manual check or
+restart. Other failures (authentication, rate limiting, network errors) keep the
+existing short retry instead of being permanently skipped.
+
 The SMTP password is stored in the app database and is never returned by
 `GET /api/settings`; leave it blank when saving to keep the stored password.
 Ports 587 and 465 use STARTTLS/SSL automatically; other ports send without TLS.
@@ -160,7 +172,9 @@ app has no login and the API can change these settings.
 - The database stores a snapshot of every refresh and keeps the last 24 hours.
 - Docker Hub rate limits apply; registry lookups are cached.
 - The app's own locally built images (backend/frontend) have no public registry
-  repository, so they show `UNKNOWN` / "repository not found". This is expected.
+  repository, so they show `UNKNOWN` / "repository not found". This is expected;
+  the app skips them on periodic checks and retries them on a manual check or
+  restart (and on the 24h scan for Docker Hub).
 - The current environment has one private/custom registry image
   (`atdr.meo.ws/...`), which returns `UNKNOWN` because that registry requires
   authentication. Docker Hub images are checked normally.

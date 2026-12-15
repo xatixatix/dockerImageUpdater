@@ -42,88 +42,105 @@ public class ContainerMonitorService {
     );
 
     private final DockerCliClient dockerCli;
-        private final RegistryClients registryClient;
-        private final SnapshotRepository repository;
-        private final AppProperties properties;
-        private final UpdateNotificationService notificationService;
-        private final Map<String, ProbeCache> probeCache = new ConcurrentHashMap<>();
+    private final RegistryClients registryClient;
+    private final SnapshotRepository repository;
+    private final AppProperties properties;
+    private final UpdateNotificationService notificationService;
+    private final Map<String, ProbeCache> probeCache = new ConcurrentHashMap<>();
 
-        private record ProbeCache(String version, OffsetDateTime attemptedAt) {
-        }
+    private record ProbeCache(String version, OffsetDateTime attemptedAt) {
+    }
 
-        public ContainerMonitorService(
-                DockerCliClient dockerCli,
-                RegistryClients registryClient,
-                SnapshotRepository repository,
-                AppProperties properties,
-                UpdateNotificationService notificationService) {
-            this.dockerCli = dockerCli;
-            this.registryClient = registryClient;
-            this.repository = repository;
-            this.properties = properties;
-            this.notificationService = notificationService;
-        }
+    public ContainerMonitorService(
+            DockerCliClient dockerCli,
+            RegistryClients registryClient,
+            SnapshotRepository repository,
+            AppProperties properties,
+            UpdateNotificationService notificationService) {
+        this.dockerCli = dockerCli;
+        this.registryClient = registryClient;
+        this.repository = repository;
+        this.properties = properties;
+        this.notificationService = notificationService;
+    }
 
-        public ContainerResponse getContainers(boolean forceRefresh) {
-            if (!forceRefresh) {
-                Optional<ContainerResponse> cached = repository.findLatestCached(properties.cacheTtl());
-                if (cached.isPresent()) {
-                    return cached.get();
-                }
+    public ContainerResponse getContainers(boolean forceRefresh) {
+        if (!forceRefresh) {
+            Optional<ContainerResponse> cached = repository.findLatestCached(properties.cacheTtl());
+            if (cached.isPresent()) {
+                return cached.get();
             }
-            return refresh();
+        }
+        return refresh();
+    }
+
+    public ContainerResponse refresh() {
+        return refresh(false, false);
+    }
+
+    public ContainerResponse checkNow() {
+        // Manual checks bypass the "repository not found" suppression for every registry.
+        registryClient.clearCache();
+        return refresh(true, false);
+    }
+
+    private synchronized ContainerResponse refresh(boolean notifyNewUpdates) {
+        return refresh(notifyNewUpdates, false);
+    }
+
+    private synchronized ContainerResponse refresh(boolean notifyNewUpdates, boolean clearRegistryCache) {
+        if (clearRegistryCache) {
+            registryClient.clearCache();
         }
 
-        public ContainerResponse refresh() {
-            return refresh(false);
+        OffsetDateTime checkedAt = OffsetDateTime.now();
+        List<DockerCliClient.RawContainer> rawContainers = dockerCli.listRunningContainers();
+        List<ContainerItem> items = rawContainers.stream()
+                .map(this::toItem)
+                .toList();
+
+        try {
+            repository.saveSnapshots(checkedAt, items);
+            repository.deleteOlderThan(Duration.ofHours(24));
+        } catch (Exception e) {
+            log.warn("Snapshot was not persisted: {}", e.getMessage());
         }
 
-        private synchronized ContainerResponse refresh(boolean notifyNewUpdates) {
-            if (notifyNewUpdates) {
-                registryClient.clearCache();
-            }
-
-            OffsetDateTime checkedAt = OffsetDateTime.now();
-            List<DockerCliClient.RawContainer> rawContainers = dockerCli.listRunningContainers();
-            List<ContainerItem> items = rawContainers.stream()
-                    .map(this::toItem)
-                    .toList();
-
+        if (notifyNewUpdates) {
             try {
-                repository.saveSnapshots(checkedAt, items);
-                repository.deleteOlderThan(Duration.ofHours(24));
+                notificationService.notifyNewUpdates(items);
             } catch (Exception e) {
-                log.warn("Snapshot was not persisted: {}", e.getMessage());
-            }
-
-            if (notifyNewUpdates) {
-                try {
-                    notificationService.notifyNewUpdates(items);
-                } catch (Exception e) {
-                    log.error("Update notification failed", e);
-                }
-            }
-
-            return new ContainerResponse(items, checkedAt.toString(), "live", null);
-        }
-
-        @Scheduled(fixedDelayString = "${app.refresh-interval:30s}")
-        public void scheduledRefresh() {
-            try {
-                refresh(false);
-            } catch (Exception e) {
-                log.error("Scheduled refresh failed", e);
+                log.error("Update notification failed", e);
             }
         }
 
-        @Scheduled(fixedDelayString = "${app.scan-interval:24h}", initialDelayString = "0")
-        public void scheduledScan() {
-            try {
-                refresh(true);
-            } catch (Exception e) {
-                log.error("Scheduled version scan failed", e);
-            }
+        return new ContainerResponse(items, checkedAt.toString(), "live", null);
+    }
+
+    @Scheduled(fixedDelayString = "${app.refresh-interval:30s}")
+    public void scheduledRefresh() {
+        try {
+            refresh(false);
+        } catch (Exception e) {
+            log.error("Scheduled refresh failed", e);
         }
+    }
+
+    @Scheduled(fixedDelayString = "${app.scan-interval:24h}", initialDelayString = "0")
+    public void scheduledScan() {
+        try {
+            refreshForScan();
+        } catch (Exception e) {
+            log.error("Scheduled version scan failed", e);
+        }
+    }
+
+    private ContainerResponse refreshForScan() {
+        // The 24h scan retries Docker Hub, but leaves generic-registry
+        // "not found" suppressions in place until a manual check/restart.
+        registryClient.prepareScan();
+        return refresh(true, false);
+    }
 
     private ContainerItem toItem(DockerCliClient.RawContainer container) {
         List<String> tags = container.repoTags() == null ? List.of() : container.repoTags();

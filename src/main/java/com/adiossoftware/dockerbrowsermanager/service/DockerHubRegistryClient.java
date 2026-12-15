@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -26,6 +27,9 @@ public class DockerHubRegistryClient implements RegistryClient {
 
     private static final Logger log = LoggerFactory.getLogger(DockerHubRegistryClient.class);
     private static final int MAX_PAGES = 10;
+    private static final String REPOSITORY_NOT_FOUND = "repository not found";
+    private static final String SKIPPED_NOT_FOUND =
+            "repository not found (skipped; retry on 24h/manual check)";
 
     private record Tag(String name, String digest, String lastUpdated) {
     }
@@ -39,6 +43,7 @@ public class DockerHubRegistryClient implements RegistryClient {
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private final ConcurrentMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private final Set<String> notFoundRepositories = ConcurrentHashMap.newKeySet();
     private final Duration ttl;
 
     public DockerHubRegistryClient(ObjectMapper objectMapper, AppProperties properties) {
@@ -57,6 +62,9 @@ public class DockerHubRegistryClient implements RegistryClient {
             return NewestImage.unknown("not a Docker Hub image");
         }
         String key = reference.namespace() + "/" + reference.repository();
+        if (notFoundRepositories.contains(key)) {
+            return NewestImage.unknown(SKIPPED_NOT_FOUND);
+        }
         CacheEntry cached = cache.get(key);
         if (cached != null && cached.expiresAt().isAfter(Instant.now())) {
             return cached.value();
@@ -67,6 +75,17 @@ public class DockerHubRegistryClient implements RegistryClient {
             NewestImage newest = selectNewest(tags);
             cache.put(key, new CacheEntry(newest, Instant.now().plus(ttl)));
             return newest;
+        } catch (IllegalArgumentException e) {
+            if (REPOSITORY_NOT_FOUND.equals(e.getMessage())) {
+                notFoundRepositories.add(key);
+                log.warn("Repository not found: {} (skipping until restart/manual check or 24h Docker Hub retry)",
+                        key);
+                return NewestImage.unknown(SKIPPED_NOT_FOUND);
+            }
+            log.warn("Unable to check Docker Hub for {}/{}: {}", key, imageReference, e.getMessage());
+            NewestImage unknown = NewestImage.unknown(e.getMessage());
+            cache.put(key, new CacheEntry(unknown, Instant.now().plusSeconds(60)));
+            return unknown;
         } catch (Exception e) {
             log.warn("Unable to check Docker Hub for {}/{}: {}", key, imageReference, e.getMessage());
             NewestImage unknown = NewestImage.unknown(e.getMessage());
@@ -77,6 +96,12 @@ public class DockerHubRegistryClient implements RegistryClient {
 
     @Override
     public void clearCache() {
+        cache.clear();
+        notFoundRepositories.clear();
+    }
+
+    @Override
+    public void clearValueCaches() {
         cache.clear();
     }
 

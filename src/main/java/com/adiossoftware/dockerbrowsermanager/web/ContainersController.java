@@ -27,4 +27,9 @@ public class ContainersController {
     public ContainerResponse refresh() {
         return monitor.refresh();
     }
+
+    @PostMapping("/containers/check")
+    public ContainerResponse check() {
+        return monitor.checkNow();
+    }
 }

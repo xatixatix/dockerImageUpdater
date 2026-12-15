@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Matcher;
@@ -32,12 +33,17 @@ public class GenericRegistryClient implements RegistryClient {
 
     private final int maxTagPages;
 
-        private record CacheEntry(NewestImage value, Instant expiresAt) {
-        }
+    private static final String REPOSITORY_NOT_FOUND = "repository not found";
+    private static final String SKIPPED_NOT_FOUND =
+            "repository not found (skipped; retry on manual check/restart)";
+
+    private record CacheEntry(NewestImage value, Instant expiresAt) {
+    }
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private final ConcurrentMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private final Set<String> notFoundRepositories = ConcurrentHashMap.newKeySet();
     private final Duration ttl;
 
     public GenericRegistryClient(ObjectMapper objectMapper, AppProperties properties) {
@@ -57,6 +63,9 @@ public class GenericRegistryClient implements RegistryClient {
             return NewestImage.unknown("Docker Hub images are handled by the Docker Hub client");
         }
         String key = reference.registry() + "/" + reference.repository();
+        if (notFoundRepositories.contains(key)) {
+            return NewestImage.unknown(SKIPPED_NOT_FOUND);
+        }
         CacheEntry cached = cache.get(key);
         if (cached != null && cached.expiresAt().isAfter(Instant.now())) {
             return cached.value();
@@ -67,7 +76,14 @@ public class GenericRegistryClient implements RegistryClient {
             cache.put(key, new CacheEntry(result, Instant.now().plus(ttl)));
             return result;
         } catch (Exception e) {
-            log.warn("Unable to check registry {} for {}: {}", reference.registry(), imageReference, e.getMessage());
+            if (REPOSITORY_NOT_FOUND.equals(e.getMessage())) {
+                notFoundRepositories.add(key);
+                log.warn("Repository not found: {} (skipping until restart/manual check)",
+                        imageReference);
+                return NewestImage.unknown(SKIPPED_NOT_FOUND);
+            }
+            log.warn("Unable to check registry {} for {}: {}", reference.registry(), imageReference,
+                    e.getMessage());
             NewestImage unknown = NewestImage.unknown(e.getMessage());
             cache.put(key, new CacheEntry(unknown, Instant.now().plusSeconds(60)));
             return unknown;
@@ -75,8 +91,14 @@ public class GenericRegistryClient implements RegistryClient {
     }
 
     @Override
+    public void clearValueCaches() {
+        cache.clear();
+    }
+
+    @Override
     public void clearCache() {
         cache.clear();
+        notFoundRepositories.clear();
     }
 
     private NewestImage check(RegistryReference reference) throws IOException, InterruptedException {
@@ -117,19 +139,8 @@ public class GenericRegistryClient implements RegistryClient {
 
         String firstUrl = base + "/v2/" + reference.repository() + "/tags/list?n=1000";
 
-        TagPage first;
-                try {
-                    first = fetchTagPage(firstUrl, headers);
-                } catch (Exception e) {
-                    return NewestImage.unknown(e.getMessage());
-                }
-
-                LoadedTags loaded;
-                try {
-                    loaded = loadAllTags(first, reference.repository(), base, headers);
-                } catch (Exception e) {
-                    return NewestImage.unknown(e.getMessage());
-                }
+        TagPage first = fetchTagPage(firstUrl, headers);
+                LoadedTags loaded = loadAllTags(first, reference.repository(), base, headers);
 
                 if (loaded.truncated()) {
                     return NewestImage.unknown("tag list truncated after " + loaded.pages()

@@ -27,4 +27,17 @@ public class RegistryClients implements RegistryClient {
         dockerHub.clearCache();
         generic.clearCache();
     }
+
+    @Override
+    public void clearValueCaches() {
+        dockerHub.clearValueCaches();
+        generic.clearValueCaches();
+    }
+
+    public void prepareScan() {
+        // Retry Docker Hub repositories previously reported as missing.
+        // Generic registries stay suppressed until an explicit manual check/restart.
+        dockerHub.clearCache();
+        generic.clearValueCaches();
+    }
 }
