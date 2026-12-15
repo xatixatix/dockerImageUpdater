@@ -53,6 +53,12 @@ public class UpdateNotificationService {
                 .toList();
         if (newGroups.isEmpty()) {
             log.info("No new update notifications: {} update(s) already notified.", groups.size());
+            try {
+                emailService.sendNoUpdates(settings, containers.size(), groups.size());
+                log.info("Sent no-update status notification.");
+            } catch (Exception e) {
+                log.warn("Unable to send no-update status notification: {}", e.getMessage());
+            }
             return;
         }
 

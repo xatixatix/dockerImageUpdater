@@ -29,6 +29,16 @@ public class EmailService {
                 "If you can read this, email notifications are configured correctly.");
     }
 
+    public void sendNoUpdates(NotificationSettings settings, int containerCount, int knownUpdateCount) {
+        StringBuilder body = new StringBuilder("No new container image updates were found.\n\n");
+        body.append("Containers checked: ").append(containerCount).append('\n');
+        if (knownUpdateCount > 0) {
+            body.append("Known updates already notified: ").append(knownUpdateCount).append('\n');
+        }
+        body.append("\nThis is a status email; no new image versions were detected.\n");
+        send(settings, "Docker Browser Manager: no new updates", body.toString());
+    }
+
     private void send(NotificationSettings settings, String subject, String body) {
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
         sender.setHost(settings.smtpHost());
