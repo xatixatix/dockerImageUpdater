@@ -35,6 +35,9 @@
                    [(ngModel)]="form.emailAddress" placeholder="you@example.com" required>
             <p class="hint">Update notifications will be sent to this address.</p>
           </div>
+          @if (!form.emailNotifications) {
+            <p class="warning">Email notifications are off. Update emails won't be sent until you enable and save this setting.</p>
+          }
         </section>
 
         <section class="section">
@@ -85,7 +88,7 @@
           <button type="submit" class="primary" [disabled]="saving()">
             {{ saving() ? 'Saving…' : 'Save settings' }}
           </button>
-          <button type="button" class="secondary" [disabled]="testing() || saving()"
+          <button type="button" class="secondary" [disabled]="testing() || saving() || !form.emailNotifications"
                   (click)="testEmail()">
             {{ testing() ? 'Sending…' : 'Send test email' }}
           </button>

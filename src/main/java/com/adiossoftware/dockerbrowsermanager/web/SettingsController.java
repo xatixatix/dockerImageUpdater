@@ -41,6 +41,11 @@ public class SettingsController {
     @PostMapping("/test")
     public ResponseEntity<Map<String, Object>> test() {
         NotificationSettings settings = settingsService.get();
+        if (!settings.emailNotifications()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message",
+                            "Email notifications are turned off. Enable them in Settings and save before sending a test."));
+        }
         try {
             settingsService.validateForTest(settings);
             emailService.sendTest(settings);

@@ -80,8 +80,11 @@ public class ContainerMonitorService {
 
     public ContainerResponse checkNow() {
         // Manual checks bypass the "repository not found" suppression for every registry.
+        log.info("Manual update check starting");
         registryClient.clearCache();
-        return refresh(true, false);
+        ContainerResponse response = refresh(true, false);
+        log.info("Manual update check finished");
+        return response;
     }
 
     private synchronized ContainerResponse refresh(boolean notifyNewUpdates) {
@@ -128,8 +131,10 @@ public class ContainerMonitorService {
 
     @Scheduled(fixedDelayString = "${app.scan-interval:24h}", initialDelayString = "0")
     public void scheduledScan() {
+        log.info("Scheduled 24h scan starting");
         try {
             refreshForScan();
+            log.info("Scheduled 24h scan finished");
         } catch (Exception e) {
             log.error("Scheduled version scan failed", e);
         }

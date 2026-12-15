@@ -98,6 +98,11 @@ export class Settings implements OnInit, OnDestroy {
     this.message.set(null);
     this.error.set(null);
 
+    if (!this.form.emailNotifications) {
+      this.error.set('Enable email notifications and save your settings before sending a test.');
+      return;
+    }
+
     if (!this.validate(true)) {
       return;
     }

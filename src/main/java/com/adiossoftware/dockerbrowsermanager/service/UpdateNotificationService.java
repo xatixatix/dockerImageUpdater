@@ -33,6 +33,11 @@ public class UpdateNotificationService {
     public void notifyNewUpdates(List<ContainerItem> containers) {
         NotificationSettings settings = settingsService.get();
         if (!settings.emailNotifications()) {
+            long candidates = containers.stream()
+                    .filter(container -> container.updateStatus() == UpdateStatus.UPDATE_AVAILABLE)
+                    .filter(container -> container.newestDigest() != null && !container.newestDigest().isBlank())
+                    .count();
+            log.info("Update notifications disabled; skipping {} update candidate(s).", candidates);
             return;
         }
 
@@ -47,8 +52,12 @@ public class UpdateNotificationService {
                 .map(entry -> new UpdateGroup(entry.getKey(), entry.getValue()))
                 .toList();
         if (newGroups.isEmpty()) {
+            log.debug("No new update notifications.");
             return;
         }
+
+        log.info("Checking update notifications: {} container(s), {} update(s), {} new.",
+                containers.size(), groups.size(), newGroups.size());
 
         List<EmailService.NewUpdate> updates = newGroups.stream()
                 .flatMap(group -> group.items().stream()
