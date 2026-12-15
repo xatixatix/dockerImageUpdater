@@ -52,7 +52,7 @@ public class UpdateNotificationService {
                 .map(entry -> new UpdateGroup(entry.getKey(), entry.getValue()))
                 .toList();
         if (newGroups.isEmpty()) {
-            log.debug("No new update notifications.");
+            log.info("No new update notifications: {} update(s) already notified.", groups.size());
             return;
         }
 
