@@ -27,12 +27,12 @@ final class Semver implements Comparable<Semver> {
             value = value.substring(1);
         }
         String[] parts = value.split("\\.");
-        if (parts.length < 2 || parts.length > 3) {
+        if (parts.length < 1 || parts.length > 3) {
             return Optional.empty();
         }
         try {
             int major = Integer.parseInt(parts[0]);
-            int minor = Integer.parseInt(parts[1]);
+            int minor = parts.length >= 2 ? Integer.parseInt(parts[1]) : 0;
             int patch = parts.length == 3 ? Integer.parseInt(parts[2]) : 0;
             return Optional.of(new Semver(major, minor, patch));
         } catch (NumberFormatException e) {
