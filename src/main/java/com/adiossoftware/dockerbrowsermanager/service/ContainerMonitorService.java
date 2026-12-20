@@ -38,8 +38,33 @@ public class ContainerMonitorService {
     );
 
     private static final Pattern VERSION_PATTERN = Pattern.compile(
-            "(?<![A-Za-z0-9._])[vV]?(\\d{1,4}\\.\\d{1,2}\\.\\d+(?:-[0-9A-Za-z.-]+)?)(?![A-Za-z0-9.-])"
-    );
+                "(?<![A-Za-z0-9._])[vV]?(\\d{1,4}\\.\\d{1,2}\\.\\d+(?:-[0-9A-Za-z.-]+)?)(?![A-Za-z0-9.-])"
+        );
+
+        private static final Pattern BASE_VERSION_PATTERN = Pattern.compile(
+                "^[vV]?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?"
+        );
+
+        private static final Set<String> IMAGE_VARIANT_SUFFIXES = Set.of(
+                "alpine", "debian", "bookworm", "trixie", "slim", "windowsservercore",
+                "jammy", "noble", "focal", "bionic", "lts", "runtime", "builder", "upgrade"
+        );
+
+        private record Version(int major, int minor, int patch) {
+            static Version parse(String tag) {
+                if (tag == null) {
+                    return null;
+                }
+                Matcher matcher = BASE_VERSION_PATTERN.matcher(tag.split("\\+", 2)[0].trim());
+                if (!matcher.find()) {
+                    return null;
+                }
+                int major = Integer.parseInt(matcher.group(1));
+                int minor = matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2));
+                int patch = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3));
+                return new Version(major, minor, patch);
+            }
+        }
 
     private final DockerCliClient dockerCli;
     private final RegistryClients registryClient;
@@ -161,9 +186,13 @@ public class ContainerMonitorService {
         NewestImage newest = registryClient.findNewest(container.image());
 
         String currentVersion = configuredVersion(container);
-        if (currentVersion == null && isFloatingTag(currentTag) && properties.probeFloatingTagVersions()) {
-            currentVersion = probedVersion(container);
-        }
+                if (isFloatingTag(currentTag) && properties.probeFloatingTagVersions()
+                        && (currentVersion == null || currentVersion.equals(currentTag))) {
+                    String probed = probedVersion(container);
+                    if (probed != null) {
+                        currentVersion = probed;
+                    }
+                }
 
         String displayCurrentTag = resolveCurrentTag(currentTag, currentDigest, newest);
         if (isFloatingTag(currentTag) && currentVersion != null) {
@@ -344,33 +373,82 @@ public class ContainerMonitorService {
     }
 
     private static boolean isPreRelease(String tag) {
-        if (tag == null) {
-            return false;
+            if (tag == null) {
+                return false;
+            }
+            String value = tag.split("\\+", 2)[0];
+            return value.indexOf('-') >= 0;
         }
-        String value = tag.split("\\+", 2)[0];
-        return value.indexOf('-') >= 0;
-    }
 
-    private UpdateStatus determineStatus(String currentTag, String currentDigest, String currentVersion, NewestImage newest) {
-        if (newest == null || !newest.isKnown() || newest.tag() == null) {
+        private static boolean hasPreRelease(String tag) {
+            if (tag == null) {
+                return false;
+            }
+            String value = tag.split("\\+", 2)[0];
+            int dash = value.indexOf('-');
+            if (dash < 0) {
+                return false;
+            }
+            String suffix = value.substring(dash + 1).toLowerCase(Locale.ROOT);
+            if (isKnownImageVariant(suffix)) {
+                return false;
+            }
+            return suffix.matches("(?:(?:\\d+-)?(?:alpha|beta|pre|rc|dev)\\.?.*)|.*-(?:alpha|beta|pre|rc|dev)\\..*");
+        }
+
+        private static boolean isKnownImageVariant(String suffix) {
+            return IMAGE_VARIANT_SUFFIXES.contains(suffix)
+                    || suffix.startsWith("vectorchord")
+                    || suffix.startsWith("pgvector")
+                    || suffix.startsWith("pgvectors");
+        }
+
+        private UpdateStatus determineStatus(String currentTag, String currentDigest, String currentVersion, NewestImage newest) {
+            if (newest == null || !newest.isKnown() || newest.tag() == null) {
+                return isRepositoryNotFound(newest == null ? null : newest.error())
+                        ? UpdateStatus.NOT_IN_REGISTRY
+                        : UpdateStatus.UNKNOWN;
+            }
+            if ("<none>".equals(currentTag) && currentDigest == null && currentVersion == null) {
+                return UpdateStatus.UNKNOWN;
+            }
+
+            String detectedVersion = currentVersion != null ? currentVersion : currentTag;
+            if (detectedVersion != null && sameVersion(detectedVersion, newest.tag())) {
+                if (currentDigest != null && newest.digest() != null
+                        && !currentDigest.equals(newest.digest())) {
+                    return UpdateStatus.SAME_VERSION_NEW_BUILD;
+                }
+                return UpdateStatus.UP_TO_DATE;
+            }
+
+            if (currentDigest != null && newest.digest() != null) {
+                return currentDigest.equals(newest.digest())
+                        ? UpdateStatus.UP_TO_DATE
+                        : UpdateStatus.UPDATE_AVAILABLE;
+            }
+            if (currentTag != null && newest.tag() != null) {
+                return currentTag.equals(newest.tag())
+                        ? UpdateStatus.UP_TO_DATE
+                        : UpdateStatus.UPDATE_AVAILABLE;
+            }
             return UpdateStatus.UNKNOWN;
         }
-        if ("<none>".equals(currentTag) && currentDigest == null && currentVersion == null) {
-            return UpdateStatus.UNKNOWN;
+
+        private boolean sameVersion(String left, String right) {
+            return sameStableVersion(left, right) || sameBaseVersion(left, right);
         }
-        if (currentVersion != null && sameStableVersion(currentVersion, newest.tag())) {
-            return UpdateStatus.UP_TO_DATE;
+
+        private boolean sameBaseVersion(String left, String right) {
+                if (hasPreRelease(left) || hasPreRelease(right)) {
+                    return false;
+                }
+            Version leftVersion = Version.parse(left);
+            Version rightVersion = Version.parse(right);
+            return leftVersion != null && leftVersion.equals(rightVersion);
         }
-        if (currentDigest != null && newest.digest() != null) {
-            return currentDigest.equals(newest.digest())
-                    ? UpdateStatus.UP_TO_DATE
-                    : UpdateStatus.UPDATE_AVAILABLE;
+
+        private boolean isRepositoryNotFound(String error) {
+            return error != null && error.contains("repository not found");
         }
-        if (currentTag != null && newest.tag() != null) {
-            return currentTag.equals(newest.tag())
-                    ? UpdateStatus.UP_TO_DATE
-                    : UpdateStatus.UPDATE_AVAILABLE;
-        }
-        return UpdateStatus.UNKNOWN;
     }
-}

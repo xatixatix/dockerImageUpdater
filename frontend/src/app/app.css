@@ -371,6 +371,18 @@ tbody tr:hover {
   border: 1px solid rgba(52, 211, 153, 0.28);
 }
 
+.badge.same-version {
+  color: #bfdbfe;
+  background: rgba(96, 165, 250, 0.12);
+  border: 1px solid rgba(96, 165, 250, 0.3);
+}
+
+.badge.not-in-registry {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
 .badge.unknown {
   color: #cbd5e1;
   background: rgba(148, 163, 184, 0.12);

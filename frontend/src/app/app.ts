@@ -11,7 +11,7 @@ interface ContainerItem {
   currentDigest: string | null;
   newestTag: string | null;
   newestDigest: string | null;
-  updateStatus: 'UP_TO_DATE' | 'UPDATE_AVAILABLE' | 'UNKNOWN';
+  updateStatus: 'UP_TO_DATE' | 'UPDATE_AVAILABLE' | 'SAME_VERSION_NEW_BUILD' | 'NOT_IN_REGISTRY' | 'UNKNOWN';
   status: string;
   ports: string;
   createdAt: string;
@@ -47,10 +47,17 @@ export class App implements OnInit, OnDestroy {
     this.containers().filter(container => container.updateStatus === 'UPDATE_AVAILABLE').length
   );
   protected readonly upToDateCount = computed(() =>
-    this.containers().filter(container => container.updateStatus === 'UP_TO_DATE').length
+    this.containers().filter(container =>
+            container.updateStatus === 'UP_TO_DATE'
+                    || container.updateStatus === 'SAME_VERSION_NEW_BUILD'
+    ).length
   );
+
   protected readonly unknownCount = computed(() =>
-    this.containers().filter(container => container.updateStatus === 'UNKNOWN').length
+    this.containers().filter(container =>
+            container.updateStatus === 'UNKNOWN'
+                    || container.updateStatus === 'NOT_IN_REGISTRY'
+    ).length
   );
 
   private refreshTimer?: number;
@@ -130,24 +137,32 @@ export class App implements OnInit, OnDestroy {
 
   protected label(status: ContainerItem['updateStatus']): string {
     switch (status) {
-      case 'UPDATE_AVAILABLE':
-        return 'Update available';
-      case 'UP_TO_DATE':
-        return 'Up to date';
-      default:
-        return 'Unknown';
-    }
+          case 'UPDATE_AVAILABLE':
+            return 'Update available';
+          case 'SAME_VERSION_NEW_BUILD':
+            return 'Same version, new build';
+          case 'NOT_IN_REGISTRY':
+            return 'Local image / not in registry';
+          case 'UP_TO_DATE':
+            return 'Up to date';
+          default:
+            return 'Unknown';
+        }
   }
 
   protected statusClass(status: ContainerItem['updateStatus']): string {
     switch (status) {
-      case 'UPDATE_AVAILABLE':
-        return 'update-available';
-      case 'UP_TO_DATE':
-        return 'up-to-date';
-      default:
-        return 'unknown';
-    }
+          case 'UPDATE_AVAILABLE':
+            return 'update-available';
+          case 'SAME_VERSION_NEW_BUILD':
+            return 'same-version';
+          case 'NOT_IN_REGISTRY':
+            return 'not-in-registry';
+          case 'UP_TO_DATE':
+            return 'up-to-date';
+          default:
+            return 'unknown';
+        }
   }
 
   protected sourceLabel(): string {
