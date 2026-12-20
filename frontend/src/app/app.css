@@ -276,6 +276,38 @@ thead th {
   line-height: 1.25;
 }
 
+.sort-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% + 24px);
+  margin: -12px;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sort-button:hover {
+  color: #e5e7eb;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sort-button:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: -2px;
+}
+
+.sort-indicator {
+  color: #7dd3fc;
+  font-size: 10px;
+}
+
 tbody td {
   padding: 12px 12px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.1);

@@ -84,17 +84,45 @@
           </colgroup>
           <thead>
             <tr>
-              <th>Container</th>
-              <th>Image</th>
-              <th>Current version</th>
-              <th>Newest available</th>
-              <th>Update</th>
-              <th>Status</th>
-              <th>Ports</th>
+              <th [attr.aria-sort]="ariaSort('container')">
+                <button type="button" class="sort-button" (click)="sortBy('container')">
+                  Container <span class="sort-indicator">{{ sortIndicator('container') }}</span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('image')">
+                <button type="button" class="sort-button" (click)="sortBy('image')">
+                  Image <span class="sort-indicator">{{ sortIndicator('image') }}</span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('current')">
+                <button type="button" class="sort-button" (click)="sortBy('current')">
+                  Current version <span class="sort-indicator">{{ sortIndicator('current') }}</span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('newest')">
+                <button type="button" class="sort-button" (click)="sortBy('newest')">
+                  Newest available <span class="sort-indicator">{{ sortIndicator('newest') }}</span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('update')">
+                <button type="button" class="sort-button" (click)="sortBy('update')">
+                  Update <span class="sort-indicator">{{ sortIndicator('update') }}</span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('status')">
+                <button type="button" class="sort-button" (click)="sortBy('status')">
+                  Status <span class="sort-indicator">{{ sortIndicator('status') }}</span>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('ports')">
+                <button type="button" class="sort-button" (click)="sortBy('ports')">
+                  Ports <span class="sort-indicator">{{ sortIndicator('ports') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @for (container of containers(); track container.id) {
+            @for (container of sortedContainers(); track container.id) {
               <tr>
                 <td>
                   <div class="name">{{ container.name }}</div>

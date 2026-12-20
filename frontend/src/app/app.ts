@@ -25,6 +25,56 @@ interface ContainerResponse {
   message: string | null;
 }
 
+type SortColumn =
+  | 'container'
+  | 'image'
+  | 'current'
+  | 'newest'
+  | 'update'
+  | 'status'
+  | 'ports';
+
+function compareTags(left: string | null, right: string | null): number {
+  if (!left && !right) return 0;
+  if (!left) return 1;
+  if (!right) return -1;
+  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function updateRank(status: ContainerItem['updateStatus']): number {
+  switch (status) {
+    case 'UPDATE_AVAILABLE':
+      return 0;
+    case 'SAME_VERSION_NEW_BUILD':
+      return 1;
+    case 'NOT_IN_REGISTRY':
+      return 2;
+    case 'UP_TO_DATE':
+      return 3;
+    case 'UNKNOWN':
+      return 4;
+  }
+}
+
+function compareValues(left: ContainerItem, right: ContainerItem, column: SortColumn): number {
+  switch (column) {
+    case 'container':
+      return left.name.localeCompare(right.name);
+    case 'image':
+      return left.image.localeCompare(right.image);
+    case 'current':
+      return compareTags(left.currentTag, right.currentTag);
+    case 'newest':
+      return compareTags(left.newestTag, right.newestTag);
+    case 'update':
+      return updateRank(left.updateStatus) - updateRank(right.updateStatus);
+    case 'status':
+      return left.status.localeCompare(right.status);
+    case 'ports':
+      return (left.ports || '').localeCompare(right.ports || '');
+  }
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -34,7 +84,17 @@ interface ContainerResponse {
 })
 export class App implements OnInit, OnDestroy {
   protected readonly containers = signal<ContainerItem[]>([]);
-  protected readonly loading = signal(false);
+    protected readonly sortColumn = signal<SortColumn | null>(null);
+    protected readonly sortDirection = signal<'asc' | 'desc'>('asc');
+    protected readonly sortedContainers = computed(() => {
+      const column = this.sortColumn();
+      if (!column) {
+        return this.containers();
+      }
+      const direction = this.sortDirection() === 'asc' ? 1 : -1;
+      return [...this.containers()].sort((left, right) => compareValues(left, right, column) * direction);
+    });
+    protected readonly loading = signal(false);
   protected readonly checking = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly checkMessage = signal<string | null>(null);
@@ -133,6 +193,29 @@ export class App implements OnInit, OnDestroy {
         this.checkError.set(this.errorMessage(err));
       }
     });
+  }
+
+  protected sortBy(column: SortColumn): void {
+    if (this.sortColumn() === column) {
+      this.sortDirection.update(direction => direction === 'asc' ? 'desc' : 'asc');
+    } else {
+      this.sortColumn.set(column);
+      this.sortDirection.set('asc');
+    }
+  }
+
+  protected sortIndicator(column: SortColumn): string {
+    if (this.sortColumn() !== column) {
+      return '↕';
+    }
+    return this.sortDirection() === 'asc' ? '▲' : '▼';
+  }
+
+  protected ariaSort(column: SortColumn): 'ascending' | 'descending' | 'none' {
+    if (this.sortColumn() !== column) {
+      return 'none';
+    }
+    return this.sortDirection() === 'asc' ? 'ascending' : 'descending';
   }
 
   protected label(status: ContainerItem['updateStatus']): string {
