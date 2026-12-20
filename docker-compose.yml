@@ -2,7 +2,7 @@ name: docker-browser-manager
 
 services:
   db:
-    image: postgres:16
+    image: pgautoupgrade/pgautoupgrade:19-trixie
     environment:
       POSTGRES_DB: docker_browser_manager
       POSTGRES_USER: postgres
