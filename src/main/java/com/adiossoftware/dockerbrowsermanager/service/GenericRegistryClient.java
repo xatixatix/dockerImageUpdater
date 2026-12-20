@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -264,10 +265,33 @@ public class GenericRegistryClient implements RegistryClient {
         return tags.get(0);
     }
 
-    private static boolean isPreRelease(String tag) {
-        String value = tag.split("\\+", 2)[0];
-        return value.indexOf('-') >= 0;
-    }
+    private static final Set<String> IMAGE_VARIANT_SUFFIXES = Set.of(
+                "alpine", "debian", "bookworm", "trixie", "slim", "windowsservercore",
+                "jammy", "noble", "focal", "bionic", "lts", "runtime", "builder", "upgrade"
+        );
+
+        private static boolean isPreRelease(String tag) {
+            if (tag == null) {
+                return false;
+            }
+            String value = tag.split("\\+", 2)[0];
+            int dash = value.indexOf('-');
+            if (dash < 0) {
+                return false;
+            }
+            String suffix = value.substring(dash + 1).toLowerCase(Locale.ROOT);
+            if (isKnownImageVariant(suffix)) {
+                return false;
+            }
+            return suffix.matches("(?:(?:\\d+-)?(?:alpha|beta|pre|rc|dev)\\.?.*)|.*-(?:alpha|beta|pre|rc|dev)\\..*");
+        }
+
+        private static boolean isKnownImageVariant(String suffix) {
+            return IMAGE_VARIANT_SUFFIXES.contains(suffix)
+                    || suffix.startsWith("vectorchord")
+                    || suffix.startsWith("pgvector")
+                    || suffix.startsWith("pgvectors");
+        }
 
     private String nextPageUrl(String linkHeader, String base) {
             return linkUrl(linkHeader, base, "next");
